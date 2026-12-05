@@ -237,10 +237,24 @@ var PI = (function () {
 
   function ping(settings) { return call(settings, { action: 'ping' }); }
 
+  /** Your Google picture: kept on the device, asked again once a day. */
+  function cachedMe() {
+    return tx('settings', 'readonly', function (s) { return req2p(s.get('me')); })
+      .then(function (m) { return m || null; });
+  }
+  function loadMe() {
+    return getSettings().then(function (s) { return call(s, { action: 'me' }); })
+      .then(function (j) {
+        var me = { at: Date.now(), photo: j.photo || '', email: j.email || '', name: j.name || '' };
+        return tx('settings', 'readwrite', function (st) { st.put(me, 'me'); }).then(function () { return me; });
+      });
+  }
+
   return {
     getSettings: getSettings, saveSettings: saveSettings,
     addEntry: addEntry, deleteEntry: deleteEntry, allEntries: allEntries, getEntry: getEntry,
     flush: flush, count: count, ping: ping,
-    loadDocList: loadDocList, cachedDocList: cachedDocList
+    loadDocList: loadDocList, cachedDocList: cachedDocList,
+    cachedMe: cachedMe, loadMe: loadMe
   };
 })();

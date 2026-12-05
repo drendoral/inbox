@@ -10,6 +10,7 @@
  *   delete — remove the paragraph with that ⟨id⟩ (when you delete it in the app)
  *   list   — the doc's lines, so every device shows the same list as the doc
  *   count  — how many non-empty lines are in the doc
+ *   me     — your Google picture and email, for the round picture at the top
  */
 
 var CONFIG = {
@@ -75,6 +76,7 @@ function handle_(req) {
       case 'add':    return json_(addEntry_(req));
       case 'delete': return json_(deleteById_(req.id));
       case 'ping':   return json_({ ok: true, doc: getDoc_().getName() });
+      case 'me':     return json_(me_());
       default:       return json_({ ok: false, error: 'unknown_action' });
     }
   } catch (err) {
@@ -86,6 +88,33 @@ function handle_(req) {
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ---------------------------------------------------------------- you
+
+/**
+ * Your Google profile picture and email (Drive tells them; the permission is
+ * "see your Drive files' names", nothing more). Kept for 6 hours.
+ */
+function me_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('me');
+  if (hit) return JSON.parse(hit);
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user(photoLink,emailAddress,displayName)', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) return { ok: false, error: 'me_' + res.getResponseCode() };
+  var u = JSON.parse(res.getContentText()).user || {};
+  var out = { ok: true, photo: u.photoLink || '', email: u.emailAddress || '', name: u.displayName || '' };
+  cache.put('me', JSON.stringify(out), 6 * 3600);
+  return out;
+}
+
+/** Run once from the editor after updating the code: allows the new permission and shows what the app will get. */
+function testMe() {
+  CacheService.getScriptCache().remove('me');
+  Logger.log(JSON.stringify(me_()));
 }
 
 // ---------------------------------------------------------------- entries

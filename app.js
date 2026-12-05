@@ -172,6 +172,7 @@
     $('toSend').textContent = unsent + (unsent === 1 ? ' entry' : ' entries') + ' still on this device';
     $('sendNow').hidden = !unsent || !navigator.onLine;
     $('offline').hidden = navigator.onLine;
+    renderMe();
   }
 
   function refreshCount() { return refreshList(); }
@@ -193,19 +194,149 @@
   // ------------------------------------------------------------ sync
   var retryTimer = null;
   function sync(loud) {
+    syncBusy++; renderMe();
     return PI.flush().then(function (r) {
       return refreshList().then(function () {
+        syncErr = navigator.onLine ? null : syncErr;
+        if (navigator.onLine) lastSync = Date.now();
         if (loud) toast(r.pending ? 'Some entries are still waiting' : 'All sent');
         scheduleRetry(r.pending > 0);
       });
     }, function (err) {
+      syncErr = navigator.onLine ? err.message : null;
       reload();
       scheduleRetry(true);
       if (err.message === 'unauthorized') toast('Token rejected. Check ☰ › Connection settings', 3500);
       else if (err.message === 'not_configured') openSettings();
       else if (loud) toast('Could not send right now. Will retry.');
+    }).then(function () { syncBusy--; renderMe(); });
+  }
+
+  // ------------------------------------------------------------ you (picture + sync ring)
+  // Your Google picture at the top right, as in Mind and Ledger. The ring
+  // around it is the sync state: green synced, yellow spinning while syncing,
+  // orange when entries are still on this device, red on a problem, grey when
+  // not connected yet. Tap it to sync now.
+  var syncBusy = 0, syncErr = null, lastSync = 0, configured = false;
+  var meBtn = $('meBtn'), meRing = $('meRing'), mePhoto = $('mePhoto');
+
+  function meState() {
+    if (!configured) return 'off';
+    if (syncBusy) return 'busy';
+    if (syncErr) return 'err';
+    if (unsentCount || !navigator.onLine) return 'wait';
+    return lastSync ? 'ok' : 'off';
+  }
+  function meStatus(state) {
+    if (state === 'off') return configured ? 'Tap to sync' : 'Not connected: tap to connect your Google Doc';
+    if (state === 'busy') return 'Syncing…';
+    if (state === 'err') return syncErr === 'unauthorized' ? 'Token rejected: check Connection settings' : 'Sync problem: tap to try again';
+    if (state === 'wait') return navigator.onLine
+      ? unsentCount + (unsentCount === 1 ? ' entry' : ' entries') + ' still on this device: tap to send'
+      : 'Offline: entries will send later';
+    var ago = Math.round((Date.now() - lastSync) / 60000);
+    return 'Synced ' + (ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + '. Tap to sync now';
+  }
+  function renderMe() {
+    var state = meState();
+    meBtn.className = 'me-btn me-' + state;
+    meRing.setAttribute('class', 'ring ' + (state === 'busy' ? 'spin' : 'turn'));
+    var label = meStatus(state);
+    meBtn.setAttribute('aria-label', label);
+    meBtn.title = label;
+  }
+  function showMe(me) {
+    if (!me || !me.photo) return;
+    mePhoto.onload = function () { mePhoto.hidden = false; $('meInitial').hidden = true; };
+    mePhoto.onerror = function () { mePhoto.hidden = true; $('meInitial').hidden = false; };
+    mePhoto.src = me.photo;
+  }
+  function loadMe() {
+    PI.cachedMe().then(function (me) {
+      showMe(me);
+      if (navigator.onLine && (!me || Date.now() - me.at > 864e5)) PI.loadMe().then(showMe, function () {});
     });
   }
+  var noteTimer = null;
+  function syncNote(text, bad) {
+    var n = $('syncNote');
+    n.textContent = text;
+    n.className = 'sync-note' + (bad ? ' bad' : '');
+    n.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { n.hidden = true; }, bad ? 5000 : 2200);
+  }
+  meBtn.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    setMenu(false);
+    if (!configured) { openSettings(); return; }
+    if (syncBusy) return;
+    if (!navigator.onLine) { syncNote('Offline: entries will send later', true); return; }
+    sync().then(function () {
+      var s = meState();
+      if (s === 'err') syncNote(meStatus(s), true);
+      else syncNote(s === 'wait' ? 'Some entries are still waiting' : '✓ Synced just now');
+    });
+  });
+  setInterval(renderMe, 60000); // keeps "synced N min ago" fresh
+
+  // ------------------------------------------------------------ pull down to refresh
+  // Drag the page down from the very top: sends anything waiting, then reloads
+  // the app (fresh code from GitHub too); it syncs again as it starts.
+  var PULL_AT = 70;
+  var pullEl = $('pull'), pullText = $('pullText');
+  var pullFrom = null, pullDist = 0, pulling = false;
+  function setPull(y, ready, busy) {
+    if (y == null) { pullEl.hidden = true; pullEl.style.transform = ''; return; }
+    pullEl.hidden = false;
+    pullEl.className = 'pull' + (ready ? ' ready' : '') + (busy ? ' busy' : '');
+    pullEl.style.transform = 'translate(-50%, ' + y + 'px) rotate(0)';
+    pullEl.querySelector('svg').style.transform = busy ? '' : 'rotate(' + Math.round(y * 4) + 'deg)';
+    pullText.textContent = busy ? 'Syncing…' : ready ? 'Release to refresh' : 'Pull to refresh';
+  }
+  function scrolledInside(target) {
+    // a scrolled-down text box or list should scroll, not pull
+    for (var n = target; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollTop > 0) return true;
+    }
+    return false;
+  }
+  window.addEventListener('touchstart', function (ev) {
+    pullFrom = !pulling && ev.touches.length === 1 && window.scrollY <= 0 && !settingsDlg.open &&
+      menuEl.hidden && !holding && !scrolledInside(ev.target)
+      ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+    pullDist = 0;
+  }, { passive: true });
+  window.addEventListener('touchmove', function (ev) {
+    if (!pullFrom) return;
+    var dx = ev.touches[0].clientX - pullFrom.x, dy = ev.touches[0].clientY - pullFrom.y;
+    if (!pullDist && (Math.abs(dx) > Math.abs(dy) || dy < 0 || window.scrollY > 0)) {
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) pullFrom = null;
+      return;
+    }
+    pullDist = Math.max(0, dy) / 2;
+    if (pullDist > 4) setPull(Math.min(pullDist, PULL_AT + 16), pullDist >= PULL_AT, false);
+    else setPull(null);
+  }, { passive: true });
+  function pullEnd() {
+    var go = !!pullFrom && pullDist >= PULL_AT;
+    pullFrom = null; pullDist = 0;
+    if (!go) { setPull(null); return; }
+    pulling = true;
+    setPull(PULL_AT, true, true);
+    if (navigator.vibrate) navigator.vibrate(12);
+    if (!navigator.onLine) {
+      pulling = false; setPull(null);
+      toast('You are offline. Entries will send later.', 2500);
+      return;
+    }
+    // Keep what is typed in the box across the reload.
+    try { sessionStorage.setItem('inbox-draft', textEl.value); } catch (err) { /* ignore */ }
+    var done = function () { location.reload(); };
+    (configured ? PI.flush() : Promise.resolve()).then(done, done);
+  }
+  window.addEventListener('touchend', pullEnd, { passive: true });
+  window.addEventListener('touchcancel', pullEnd, { passive: true });
   function scheduleRetry(needed) {
     clearTimeout(retryTimer);
     if (needed) retryTimer = setTimeout(sync, navigator.onLine ? 30000 : 120000);
@@ -414,7 +545,9 @@
         msg.className = 'msg ok';
         msg.textContent = 'Connected to “' + r.doc + '”.';
         setTimeout(function () { settingsDlg.close(); focusBox(); }, 700);
+        configured = true;
         sync();
+        PI.loadMe().then(showMe, function () {});
       });
     }, function (err) {
       msg.className = 'msg err';
@@ -454,14 +587,21 @@
   }
 
   // ------------------------------------------------------------ start
+  try {
+    var draft = sessionStorage.getItem('inbox-draft');
+    sessionStorage.removeItem('inbox-draft');
+    if (draft && !textEl.value) textEl.value = draft;
+  } catch (err) { /* ignore */ }
   takeShared();
   focusBox();
   textEl.setSelectionRange(textEl.value.length, textEl.value.length);
   reload().then(function () {
     return PI.getSettings();
   }).then(function (s) {
-    if (!s.url || !s.token) openSettings();
-    else sync();
+    configured = !!(s.url && s.token);
+    renderMe();
+    if (!configured) openSettings();
+    else { loadMe(); sync(); }
   });
 
   if ('serviceWorker' in navigator) {

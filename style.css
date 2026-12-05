@@ -243,3 +243,53 @@ textarea::placeholder { color: var(--text); opacity: .9; }
   opacity: 0; pointer-events: none; transition: .2s; max-width: calc(100vw - 32px);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- you: your Google picture at the top right, in a ring that is the
+   sync state (as in Mind and Ledger). Tap it to sync now. */
+.me-wrap { position: relative; margin: 0 -6px -10px auto; }
+.me-btn {
+  position: relative; width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: transparent; color: var(--strong);
+  --ring: var(--faint);
+}
+.me-btn img, .me-btn .me-initial {
+  width: 34px; height: 34px; border-radius: 50%; object-fit: cover; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 22%, var(--card));
+}
+.me-btn .me-initial svg { width: 22px; height: 22px; fill: none; stroke: var(--accent-deep); stroke-width: 1.7; stroke-linecap: round; }
+.me-btn .ring { position: absolute; inset: 0; width: 44px; height: 44px; pointer-events: none; }
+.me-btn .ring circle {
+  fill: none; stroke: var(--ring); stroke-width: 3; stroke-linecap: round;
+  stroke-dasharray: 40 10;             /* two rounded arcs, turning slowly */
+  transition: stroke .3s, stroke-dasharray .4s;
+}
+.me-btn .ring.spin circle { stroke-dasharray: 62 38; }   /* one long arc, spinning fast */
+.me-btn .ring.turn { animation: me-spin 9s linear infinite; }
+.me-btn .ring.spin { animation: me-spin .9s linear infinite; }
+.me-btn.me-ok   { --ring: var(--ok); }
+.me-btn.me-busy { --ring: var(--accent); }
+.me-btn.me-wait { --ring: var(--wait); }
+.me-btn.me-err  { --ring: var(--danger); }
+.me-btn:active { transform: scale(.94); }
+@keyframes me-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .me-btn .ring.turn { animation: none; } }
+.sync-note {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 25;
+  white-space: nowrap; font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 99px;
+  background: var(--strong); color: var(--bg); animation: note-in .22s ease-out;
+}
+.sync-note.bad { background: var(--danger); color: #fff; white-space: normal; width: max-content; max-width: 250px; }
+@keyframes note-in { from { opacity: 0; transform: translateY(-4px); } }
+
+/* ---------- pull down to refresh */
+html, body { overscroll-behavior-y: contain; }   /* no second, browser-made refresh */
+.pull {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 4px); z-index: 40;
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 99px;
+  background: var(--card); color: var(--muted); box-shadow: var(--menu-shadow);
+  font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none;
+}
+.pull svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pull.ready { color: var(--ok); }
+.pull.busy { color: var(--accent-deep); }
+.pull.busy svg { animation: me-spin .9s linear infinite; }
