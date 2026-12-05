@@ -185,6 +185,7 @@ textarea::placeholder { color: var(--text); opacity: .9; }
   margin-left: auto; border: 0; background: transparent; color: var(--danger);
   font-size: 16px; font-weight: 600; min-height: 44px; padding: 0 8px;
 }
+.del-armed { background: var(--danger); color: #fff; border-radius: 10px; padding: 0 14px; }
 .empty { color: var(--muted); margin: 20px 0 0 60px; }
 .more {
   display: grid; place-items: center; width: 48px; height: 48px; margin: 4px 0 0 11px;

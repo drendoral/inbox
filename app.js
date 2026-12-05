@@ -82,7 +82,8 @@
       var extra = el('div', 'entry-extra');
       if (e.tag) extra.appendChild(el('span', 'tag', e.tag));
       if (e.id) {
-        var del = el('button', 'del', 'Delete');
+        var armed = armedDelete === e.id;
+        var del = el('button', 'del' + (armed ? ' del-armed' : ''), armed ? 'Tap again to delete' : 'Delete');
         del.type = 'button';
         del.addEventListener('click', function () { removeEntry(e); });
         extra.appendChild(del);
@@ -209,9 +210,10 @@
 
   // ------------------------------------------------------------ actions
   // The "?" button (or a leading "?" / Persian "؟") asks for the meaning.
+  // It is on by default and switches back on after every post.
   var MEANING_SIGN = /^\s*[?؟]\s*/;
   var meaningBtn = $('meaningBtn');
-  var meaningOn = false;
+  var meaningOn = true;
 
   function setMeaning(on) {
     meaningOn = on;
@@ -229,7 +231,7 @@
     var text = raw.replace(MEANING_SIGN, '').trim();
     if (!text) { focusBox(); return; }
     textEl.value = '';
-    setMeaning(false);
+    setMeaning(true);
     focusBox();
     PI.addEntry({ text: text, tag: guessTag(text), context: '', wantMeaning: wantMeaning }).then(function () {
       if (navigator.vibrate) navigator.vibrate(12);
@@ -244,9 +246,19 @@
     });
   }
 
+  // Deleting takes two taps: "Delete", then "Tap again to delete" within a few
+  // seconds. (A browser confirm() pop-up doesn't show inside the Android app.)
+  var armedDelete = null, armTimer = null;
   function removeEntry(e) {
-    var short = e.text.length > 60 ? e.text.slice(0, 57) + '…' : e.text;
-    if (!confirm('Delete this entry from the app and the doc?\n\n' + short)) return;
+    if (armedDelete !== e.id) {
+      armedDelete = e.id;
+      clearTimeout(armTimer);
+      armTimer = setTimeout(function () { armedDelete = null; render(); }, 4000);
+      render();
+      return;
+    }
+    armedDelete = null;
+    clearTimeout(armTimer);
     openId = null;
     PI.deleteEntry(e.id).then(reload).then(function () {
       toast(navigator.onLine ? 'Deleted' : 'Will delete from the doc when online');
