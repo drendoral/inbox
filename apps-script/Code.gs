@@ -4,16 +4,19 @@
  * Paste this into the Apps Script editor of the doc "daily in doc 001"
  * (Extensions > Apps Script), then run `setup` once. See SETUP.md.
  *
- * It does only three things for the app:
+ * What it does for the app:
  *   add    — append ONE paragraph:  <text> [<tag>] [<context>] [YYYY-MM-DD HH:MM] ⟨<id>⟩
+ *            (with "meaning", <context> is  Farsi — English explanation — e.g. example)
  *   delete — remove the paragraph with that ⟨id⟩ (when you delete it in the app)
- *   count  — how many non-empty lines are in the doc (shown in the app's ☰ menu)
+ *   list   — the doc's lines, so every device shows the same list as the doc
+ *   count  — how many non-empty lines are in the doc
  */
 
 var CONFIG = {
   TIMEZONE: 'America/Vancouver',
   DEFAULT_TAG: "Couldn't say",
-  MAX_TEXT: 5000
+  MAX_TEXT: 5000,
+  GEMINI_MODEL: 'gemini-2.5-flash' // can be overridden with the script property GEMINI_MODEL
 };
 
 // ---------------------------------------------------------------- setup
@@ -68,6 +71,7 @@ function handle_(req) {
   try {
     switch (req.action) {
       case 'count':  return json_({ ok: true, count: countEntries_() });
+      case 'list':   return json_({ ok: true, entries: listEntries_() });
       case 'add':    return json_(addEntry_(req));
       case 'delete': return json_(deleteById_(req.id));
       case 'ping':   return json_({ ok: true, doc: getDoc_().getName() });
@@ -93,6 +97,19 @@ function addEntry_(req) {
   if (!text) return { ok: false, error: 'empty_text' };
   var tag = oneLine_(req.tag) || CONFIG.DEFAULT_TAG;
   var context = oneLine_(req.context);
+
+  // Entries sent with "meaning" get the Farsi, a short English explanation and
+  // an example from Gemini, all stored in the [context] part of the line so
+  // every device (and the English project) can see them.
+  var meaning = null, meaningError = null;
+  if (req.meaning) {
+    try {
+      meaning = lookupMeaning_(text);
+      if (!context && meaning) context = formatMeaning_(meaning);
+    } catch (err) {
+      meaningError = String(err && err.message || err);
+    }
+  }
   var when = req.ts ? new Date(Number(req.ts)) : new Date();
   if (isNaN(when.getTime())) when = new Date();
   var stamp = Utilities.formatDate(when, CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
@@ -113,8 +130,109 @@ function addEntry_(req) {
       para = body.appendParagraph(line);
     }
     para.setHeading(DocumentApp.ParagraphHeading.NORMAL);
-    return { ok: true, id: id };
+    var res = { ok: true, id: id };
+    if (meaning) res.meaning = meaning;
+    if (meaningError) res.meaning_error = meaningError;
+    return res;
   });
+}
+
+// ---------------------------------------------------------------- meanings (Gemini)
+
+/**
+ * Asks Google's Gemini AI what an English word, slang or sentence means.
+ * Needs a free key saved as the script property GEMINI_KEY (see SETUP.md).
+ * Returns { fa: Farsi meaning, en: simple English explanation, example }.
+ */
+function lookupMeaning_(text) {
+  var props = PropertiesService.getScriptProperties();
+  var key = props.getProperty('GEMINI_KEY');
+  if (!key) throw new Error('no_gemini_key');
+  var model = props.getProperty('GEMINI_MODEL') || CONFIG.GEMINI_MODEL;
+
+  var prompt =
+    'A Persian (Farsi) speaker living in Canada heard or read this English and does not understand it:\n' +
+    '"' + text + '"\n\n' +
+    'Reply with JSON only, with these fields:\n' +
+    '"fa": the meaning in natural Farsi, short (a few words, or one short sentence for a full sentence).\n' +
+    '"en": a simple English explanation of what it means and when people say it (max 25 words).\n' +
+    '"example": one natural example sentence a Canadian would say.\n' +
+    'If it is slang or an idiom, explain the real meaning, not the literal words.';
+
+  var res = callGemini_(key, model, prompt);
+  // 404: Google retired the model. 429: its free quota is used up (or was
+  // removed). Either way, try the other current "flash" models, newest first,
+  // and remember the one that answers.
+  var code = res.getResponseCode();
+  if (code === 404 || code === 429) {
+    var tried = {}; tried[model] = true;
+    var candidates = flashModels_(key).filter(function (m) { return !tried[m]; }).slice(0, 4);
+    for (var i = 0; i < candidates.length && (code === 404 || code === 429); i++) {
+      res = callGemini_(key, candidates[i], prompt);
+      code = res.getResponseCode();
+      if (code === 200) props.setProperty('GEMINI_MODEL', candidates[i]);
+    }
+  }
+  if (code !== 200) {
+    var why = '';
+    try { why = JSON.parse(res.getContentText()).error.message; } catch (err) { why = ''; }
+    throw new Error('gemini_' + code + (why ? ': ' + oneLine_(why).slice(0, 300) : ''));
+  }
+  var body = JSON.parse(res.getContentText());
+  var out = body.candidates && body.candidates[0] && body.candidates[0].content &&
+            body.candidates[0].content.parts && body.candidates[0].content.parts[0].text;
+  var m = JSON.parse(String(out || '{}').replace(/^```(?:json)?|```$/g, ''));
+  return {
+    fa: oneLine_(m.fa).slice(0, 300),
+    en: oneLine_(m.en).slice(0, 400),
+    example: oneLine_(m.example).slice(0, 300)
+  };
+}
+
+var GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+function callGemini_(key, model, prompt) {
+  return UrlFetchApp.fetch(GEMINI_API + '/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-goog-api-key': key },
+    muteHttpExceptions: true,
+    payload: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
+    })
+  });
+}
+
+/**
+ * The "flash" models this key can use, best first: newest full flash models,
+ * then the smaller "lite" ones (they often have the most free quota).
+ */
+function flashModels_(key) {
+  var res = UrlFetchApp.fetch(GEMINI_API + '?pageSize=200', {
+    headers: { 'x-goog-api-key': key }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) return [];
+  var names = (JSON.parse(res.getContentText()).models || [])
+    .filter(function (m) {
+      return /flash/.test(m.name) && !/image|tts|audio|live|exp|preview|thinking/.test(m.name) &&
+             (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1;
+    })
+    .map(function (m) { return m.name.replace(/^models\//, ''); })
+    .sort(function (a, b) { return b.localeCompare(a, 'en', { numeric: true }); });
+  var full = names.filter(function (n) { return !/lite/.test(n); });
+  var lite = names.filter(function (n) { return /lite/.test(n); });
+  return full.concat(lite);
+}
+
+/** Run from the editor after saving your Gemini key: checks it works. */
+function testMeaning() {
+  var m = lookupMeaning_('no cap');
+  Logger.log('Model: %s', PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || CONFIG.GEMINI_MODEL);
+  Logger.log('Farsi: %s', m.fa);
+  Logger.log('English: %s', m.en);
+  Logger.log('Example: %s', m.example);
+  Logger.log('OK - the meaning feature works.');
 }
 
 function deleteById_(rawId) {
@@ -130,6 +248,55 @@ function deleteById_(rawId) {
     });
     return { ok: true, removed: hits.length };
   });
+}
+
+var MEANING_SEP = ' — ';
+var ENTRY_RE = /^(.*?) \[([^\[\]]*)\] \[(.*)\] \[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] ⟨([A-Za-z0-9_-]{4,40})⟩$/;
+
+/** "Farsi — English — e.g. example", with brackets swapped so the line stays parseable. */
+function formatMeaning_(m) {
+  var parts = [m.fa, m.en, m.example ? 'e.g. ' + m.example : '']
+    .map(function (s) { return oneLine_(s).replace(/\[/g, '(').replace(/\]/g, ')').replace(/ — /g, ' - '); })
+    .filter(function (s) { return s; });
+  return parts.join(MEANING_SEP);
+}
+
+/** Turns the [context] part back into { fa, en, example } (null when empty). */
+function parseMeaning_(context) {
+  context = norm_(context);
+  if (!context) return null;
+  var parts = context.split(MEANING_SEP);
+  if (parts.length === 1) {
+    return /[\u0600-\u06FF]/.test(context) ? { fa: context } : { en: context };
+  }
+  var m = { fa: parts[0] };
+  parts.slice(1).forEach(function (p) {
+    if (/^e\.g\. /.test(p)) m.example = p.slice(5);
+    else m.en = m.en ? m.en + MEANING_SEP + p : p;
+  });
+  return m;
+}
+
+/** One doc paragraph → an entry for the app's list. Older lines have no id. */
+function parseLine_(raw) {
+  var text = norm_(raw);
+  if (!text) return null;
+  var m = text.match(ENTRY_RE);
+  if (!m) return { id: null, text: text };
+  var e = { id: m[5], text: m[1], tag: m[2], ts: m[4] };
+  var meaning = parseMeaning_(m[3]);
+  if (meaning) e.meaning = meaning;
+  return e;
+}
+
+/** All lines of the doc, in doc order (oldest first). Capped to keep replies small. */
+function listEntries_() {
+  var out = [];
+  getDoc_().getBody().getParagraphs().forEach(function (p) {
+    var e = parseLine_(p.getText());
+    if (e) out.push(e);
+  });
+  return out.slice(-1000);
 }
 
 function countEntries_() {
@@ -166,11 +333,14 @@ function isBlank_(p) {
   return true;
 }
 
-/** Strip invisible characters, collapse spaces, trim. */
+/**
+ * Strip invisible characters, collapse spaces, trim. Keeps U+200C, the
+ * Persian half-space, which is part of correct Farsi spelling (as in "mi-gam").
+ */
 function norm_(s) {
   return String(s == null ? '' : s)
-    .replace(/[​-‍⁠﻿]/g, '')
-    .replace(/[\s ]+/g, ' ')
+    .replace(/[\u200B\u200D\u2060\uFEFF]/g, '')
+    .replace(/[\s\u00A0]+/g, ' ')
     .trim();
 }
 
