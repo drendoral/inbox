@@ -13,6 +13,13 @@ var GAS = (function () {
   Paragraph.prototype.setText = function (t) { this._text = String(t); return this; };
   Paragraph.prototype.setHeading = function (h) { this.heading = h; return this; };
   Paragraph.prototype.getType = function () { return 'PARAGRAPH'; };
+  // A paragraph holding only a picture has empty text (as in real Docs);
+  // tests create one with the line "[[IMAGE]]".
+  Paragraph.prototype.getNumChildren = function () { return this._image || this._text ? 1 : 0; };
+  Paragraph.prototype.getChild = function () {
+    var img = this._image;
+    return { getType: function () { return img ? 'INLINE_IMAGE' : 'TEXT'; } };
+  };
   Paragraph.prototype.asParagraph = function () { return this; };
   Paragraph.prototype.removeFromParent = function () {
     var kids = this._body._kids, i = kids.indexOf(this);
@@ -25,7 +32,10 @@ var GAS = (function () {
 
   function Body(lines) {
     var self = this;
-    this._kids = lines.map(function (t) { return new Paragraph(self, t); });
+    this._kids = lines.map(function (t) {
+      if (t !== '[[IMAGE]]') return new Paragraph(self, t);
+      var p = new Paragraph(self, ''); p._image = true; return p;
+    });
   }
   Body.prototype.getNumChildren = function () { return this._kids.length; };
   Body.prototype.getChild = function (i) { return this._kids[i]; };
@@ -35,7 +45,9 @@ var GAS = (function () {
     if (/[\r\n]/.test(t)) throw new Error('test guard: paragraph text must be one line');
     var p = new Paragraph(this, String(t)); this._kids.push(p); return p;
   };
-  Body.prototype.texts = function () { return this._kids.map(function (p) { return p._text; }); };
+  Body.prototype.texts = function () {
+    return this._kids.map(function (p) { return p._image ? '[[IMAGE]]' : p._text; });
+  };
 
   // ---- Drive
   var nextId = 1;
@@ -93,7 +105,7 @@ var GAS = (function () {
 
   var globals = {
     DocumentApp: {
-      ElementType: { PARAGRAPH: 'PARAGRAPH' },
+      ElementType: { PARAGRAPH: 'PARAGRAPH', TEXT: 'TEXT' },
       ParagraphHeading: { NORMAL: 'NORMAL' },
       getActiveDocument: function () { return state.doc; },
       openById: function (id) {

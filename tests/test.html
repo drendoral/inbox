@@ -36,6 +36,14 @@ function assertEq(a, b, msg) { if (!eq(a, b)) throw new Error((msg || 'not equal
 function post(body) { return JSON.parse(doPost({ postData: { contents: JSON.stringify(body) } }).getContent()); }
 function get(params) { return JSON.parse(doGet({ parameter: params }).getContent()); }
 function docTexts() { return GAS.state().body.texts(); }
+// Vancouver wall-clock time for a UTC instant, from the browser's time-zone data
+// (B.C. offsets have changed over the years, so tests must not hard-code them).
+function van(ms) {
+  var p = {};
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
+  return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute;
+}
 
 // Some lines copied from the real doc (with zero-width spaces and trailing spaces).
 var REAL = [
@@ -65,16 +73,26 @@ var REAL = [
   }
 
   // ------------------------------------------------------------ Apps Script
-  await test('setup() stores token + doc id and creates exactly one hourly trigger', function () {
-    fresh(REAL.slice());
-    setup(); setup();
+  await test('setup() stores token + doc id and keeps the token on re-run', function () {
+    GAS.reset(REAL.slice());
+    setup();
+    TOKEN = GAS.state().props.TOKEN;
+    setup();
     var s = GAS.state();
     assert(TOKEN && TOKEN.length >= 32, 'token too short');
     assertEq(s.props.TOKEN, TOKEN, 'token changed on re-run');
     assertEq(s.props.DOC_ID, s.docId);
-    assertEq(s.triggers.length, 1, 'trigger count');
-    assertEq(s.triggers[0].spec, { fn: 'cleanupUsedEntries', hours: 1 });
     assert(s.logs.some(function (l) { return l.indexOf(TOKEN) !== -1; }), 'token not logged');
+  });
+
+  await test('the script only uses Google Docs, plus one web call: to Gemini for meanings', function () {
+    var used = ['DriveApp', 'SpreadsheetApp', 'GmailApp', 'ScriptApp']
+      .filter(function (n) { return src.indexOf(n + '.') !== -1; });
+    assertEq(used, []);
+    var calls = src.match(/UrlFetchApp\.fetch\([^,]*/g) || [];
+    assert(calls.length > 0 && calls.every(function (c) { return c.indexOf('GEMINI_API') !== -1; }), 'a web call does not go to Gemini: ' + calls.join(' | '));
+    assert(src.indexOf("GEMINI_API = 'https://generativelanguage.googleapis.com/") !== -1, 'GEMINI_API is not Google');
+    assert(src.indexOf('https://generativelanguage.googleapis.com/') !== -1, 'web call goes to Gemini');
   });
 
   await test('requests without the right token are rejected and change nothing', function () {
@@ -98,11 +116,11 @@ var REAL = [
     return t[t.length - 1];
   });
 
-  await test('empty context gives [] ; winter time uses PST', function () {
+  await test('empty context gives [] ; winter time follows B.C. time-zone rules', function () {
     fresh(REAL.slice());
     post({ token: TOKEN, action: 'add', id: 'aaaa1111', text: 'snow tires', tag: 'Word for a thing', context: '', ts: Date.UTC(2026, 11, 1, 8, 30) });
     var t = docTexts();
-    assertEq(t[t.length - 1], 'snow tires [Word for a thing] [] [2026-12-01 00:30] ⟨aaaa1111⟩');
+    assertEq(t[t.length - 1], 'snow tires [Word for a thing] [] [' + van(Date.UTC(2026, 11, 1, 8, 30)) + '] ⟨aaaa1111⟩');
   });
 
   await test('Persian context is stored untouched; multi-line text stays ONE paragraph', function () {
@@ -122,6 +140,12 @@ var REAL = [
     assertEq(docTexts().filter(function (x) { return x.indexOf('⟨dup12345⟩') !== -1; }).length, 1);
   });
 
+  await test('a picture on the last line is never typed over', function () {
+    fresh(['Dial the volume down', '[[IMAGE]]']);
+    post({ token: TOKEN, action: 'add', id: 'pic00001', text: 'hi', tag: 'Work', ts: Date.UTC(2026, 9, 10, 19, 5) });
+    assertEq(docTexts(), ['Dial the volume down', '[[IMAGE]]', 'hi [Work] [] [2026-10-10 12:05] ⟨pic00001⟩']);
+  });
+
   await test('an empty last line is reused instead of leaving a blank', function () {
     fresh(['Dial the volume down', '']);
     post({ token: TOKEN, action: 'add', id: 'reuse001', text: 'hi', tag: 'Work', ts: Date.UTC(2026, 9, 10, 19, 5) });
@@ -137,7 +161,7 @@ var REAL = [
     return 'count = ' + (expected + 1);
   });
 
-  await test('delete by id removes only that entry (and logs it)', function () {
+  await test('delete by id removes only that entry, nothing else is created', function () {
     fresh(REAL.slice());
     post({ token: TOKEN, action: 'add', id: 'keep0001', text: 'keep me', tag: 'Work', ts: Date.now() });
     post({ token: TOKEN, action: 'add', id: 'gone0001', text: 'oops', tag: 'Work', ts: Date.now() });
@@ -146,8 +170,7 @@ var REAL = [
     assertEq(post({ token: TOKEN, action: 'delete', id: 'gone0001' }), { ok: true, removed: 1 });
     assertEq(docTexts(), before.filter(function (x) { return x.indexOf('⟨gone0001⟩') === -1; }));
     assertEq(post({ token: TOKEN, action: 'delete', id: 'gone0001' }), { ok: true, removed: 0 });
-    var sheet = GAS.state().sheets[GAS.state().props.LOG_SHEET_ID];
-    assert(sheet && sheet.rows.length === 2 && sheet.rows[1][1] === 'app delete', 'log sheet row missing');
+    assertEq(Object.keys(GAS.state().sheets).length, 0, 'no log sheet');
   });
 
   await test('deleting the LAST paragraph works (Docs forbids removing the final one)', function () {
@@ -157,58 +180,176 @@ var REAL = [
     assertEq(docTexts(), ['Dial back the spending', '']);
   });
 
-  await test('cleanup: removes exactly the listed entries (ids + old exact text), trashes file', function () {
-    fresh(REAL.slice());
-    var ts = Date.UTC(2026, 9, 10, 19, 5);
-    ['id000001', 'id000002', 'id000003', 'keepid01'].forEach(function (id, i) {
-      post({ token: TOKEN, action: 'add', id: id, text: 'entry ' + i, tag: 'Work', ts: ts });
-    });
-    var before = docTexts();
-    var s = GAS.state();
-    var used = s.anki.createFile('inbox-used-2026-10-10.txt', [
-      'id000001',                                   // bare id
-      '⟨id000002⟩',                                 // bracketed id
-      'entry 2 [Work] [] [2026-10-10 12:05] ⟨id000003⟩', // whole entry line
-      "He's dragging it out, and it's boring me to death.", // old line (doc has zero-width space)
-      'Dial the volume down',                       // old line (doc has trailing space)
-      'Not in the doc at all',                      // unmatched -> nothing deleted
-      '',
-      'Dial'                                        // partial text must NOT match "Dial back the spending"
-    ].join('\r\n'));
-    var other = s.anki.createFile('notes.txt', 'Distillation\n');
-    var other2 = s.anki.createFile('inbox-used-x.csv', 'Distillation\n');
+  // ------------------------------------------------------------ meanings + list
+  var realLookup = window.lookupMeaning_;
+  var NO_CAP = { fa: 'جدی می‌گم، دروغ نمی‌گم', en: "Slang for 'I'm not lying'.", example: 'Best burger ever, no cap.' };
 
-    var report = cleanupUsedEntries();
-
-    var removedExpected = [
-      before.find(function (x) { return x.indexOf('⟨id000001⟩') !== -1; }),
-      before.find(function (x) { return x.indexOf('⟨id000002⟩') !== -1; }),
-      before.find(function (x) { return x.indexOf('⟨id000003⟩') !== -1; }),
-      "​He's dragging it out, and it's boring me to death.",
-      'Dial the volume down '
-    ];
-    assertEq(docTexts(), before.filter(function (x) { return removedExpected.indexOf(x) === -1; }), 'doc after cleanup');
-    assert(used.isTrashed(), 'used file not trashed');
-    assert(!other.isTrashed() && !other2.isTrashed(), 'non-matching files must be left alone');
-    assertEq(report, { files: 1, removed: 5, unmatched: 2 });
-    var rows = s.sheets[s.props.LOG_SHEET_ID].rows;
-    assertEq(rows.length, 1 + 5 + 2, 'log rows');
-    return 'removed 5, unmatched 2 ("Not in the doc at all", "Dial"); notes.txt and .csv untouched';
+  await test('meaning: Farsi, explanation and example go into the doc line; Persian half-space kept', function () {
+    fresh(['']);
+    window.lookupMeaning_ = function () { return NO_CAP; };
+    var r = post({ token: TOKEN, action: 'add', id: 'mean0001', text: 'no cap', tag: 'Word for a thing', ts: Date.UTC(2026, 11, 4, 20, 0), meaning: true });
+    window.lookupMeaning_ = realLookup;
+    assertEq(r.meaning, NO_CAP);
+    var line = docTexts()[0];
+    assertEq(line, "no cap [Word for a thing] [جدی می‌گم، دروغ نمی‌گم — Slang for 'I'm not lying'. — e.g. Best burger ever, no cap.] [" + van(Date.UTC(2026, 11, 4, 20, 0)) + "] ⟨mean0001⟩");
+    assert(line.indexOf('‌') !== -1, 'half-space (U+200C) was stripped');
+    return line;
   });
 
-  await test('cleanup with no used files changes nothing', function () {
-    fresh(REAL.slice());
-    var before = docTexts();
-    assertEq(cleanupUsedEntries(), { files: 0, removed: 0, unmatched: 0 });
-    assertEq(docTexts(), before);
+  await test('meaning: if the lookup fails, the entry is still saved', function () {
+    fresh(['']);
+    window.lookupMeaning_ = function () { throw new Error('gemini_429'); };
+    var r = post({ token: TOKEN, action: 'add', id: 'mean0002', text: 'hold your horses', tag: 'Work', ts: Date.now(), meaning: true });
+    window.lookupMeaning_ = realLookup;
+    assertEq([r.ok, r.meaning_error, docTexts()[0].indexOf('hold your horses [Work] [] [') === 0], [true, 'gemini_429', true]);
   });
 
-  await test('selfTest() passes against the real doc layout', function () {
-    fresh(REAL.slice());
-    var before = docTexts();
-    selfTest();
-    assert(GAS.state().logs.some(function (l) { return l.indexOf('PASS') !== -1; }), 'no PASS log');
-    assertEq(docTexts().slice(0, before.length), before);
+  await test('meaning: without a Gemini key the entry is saved and the app is told why', function () {
+    fresh(['']);
+    var r = post({ token: TOKEN, action: 'add', id: 'mean0003', text: 'zip tie', tag: 'Word for a thing', ts: Date.now(), meaning: true });
+    assertEq([r.ok, r.meaning_error], [true, 'no_gemini_key']);
+  });
+
+  await test('meaning: Gemini request and reply are handled (key in header, JSON reply, brackets made safe)', function () {
+    fresh(['']);
+    GAS.state().props.GEMINI_KEY = 'test-key';
+    var seen = null;
+    window.UrlFetchApp = { fetch: function (url, opt) {
+      seen = { url: url, opt: opt };
+      var reply = { fa: 'بست [پلاستیکی]', en: 'A plastic strap — locks tight.', example: 'Grab a zip tie.' };
+      return { getResponseCode: function () { return 200; }, getContentText: function () {
+        return JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(reply) + '\n```' }] } }] });
+      } };
+    } };
+    post({ token: TOKEN, action: 'add', id: 'mean0004', text: 'zip tie', tag: 'Word for a thing', ts: Date.UTC(2026, 11, 4, 20, 0), meaning: true });
+    delete window.UrlFetchApp;
+    assert(seen.url.indexOf('/models/gemini-2.5-flash:generateContent') !== -1, seen.url);
+    assert(src.indexOf('https://generativelanguage.googleapis.com/') !== -1);
+    assertEq(seen.opt.headers['x-goog-api-key'], 'test-key');
+    assert(seen.url.indexOf('test-key') === -1, 'key must not be in the URL');
+    assertEq(docTexts()[0], 'zip tie [Word for a thing] [بست (پلاستیکی) — A plastic strap - locks tight. — e.g. Grab a zip tie.] [' + van(Date.UTC(2026, 11, 4, 20, 0)) + '] ⟨mean0004⟩');
+  });
+
+  await test('meaning: if Google retired the model, the newest "flash" model is found and remembered', function () {
+    fresh(['']);
+    GAS.state().props.GEMINI_KEY = 'test-key';
+    var asked = [];
+    window.UrlFetchApp = { fetch: function (url) {
+      asked.push(url);
+      if (/\?pageSize=/.test(url)) {
+        return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify({ models: [
+          { name: 'models/gemini-3.0-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.5-pro', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/text-embedding', supportedGenerationMethods: ['embedContent'] }
+        ] }); } };
+      }
+      if (/gemini-2\.5-flash:/.test(url)) return { getResponseCode: function () { return 404; }, getContentText: function () { return '{}'; } };
+      return { getResponseCode: function () { return 200; }, getContentText: function () {
+        return JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(NO_CAP) }] } }] });
+      } };
+    } };
+    var r = post({ token: TOKEN, action: 'add', id: 'mean0005', text: 'no cap', tag: 'Word for a thing', ts: Date.now(), meaning: true });
+    delete window.UrlFetchApp;
+    assertEq(r.meaning, NO_CAP);
+    assertEq(GAS.state().props.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'fast "lite" models are tried first');
+    assert(/gemini-3\.5-flash-lite:generateContent/.test(asked[asked.length - 1]), asked.join('\n'));
+  });
+
+  await test('chooseFastModel(): times the lite models and keeps the quickest that answers', function () {
+    fresh(['']);
+    GAS.state().props.GEMINI_KEY = 'test-key';
+    var clock = 0, realNow = Date.now;
+    Date.now = function () { return clock; };
+    var delay = { 'gemini-3.5-flash-lite': 4000, 'gemini-3.0-flash-lite': 1500, 'gemini-2.5-flash-lite': 0 };
+    window.UrlFetchApp = { fetch: function (url) {
+      if (/\?pageSize=/.test(url)) {
+        return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify({ models: [
+          { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.0-flash-lite', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] }
+        ] }); } };
+      }
+      var model = url.replace(/^.*\/models\/|:generateContent$/g, '');
+      if (model === 'gemini-2.5-flash-lite') {   // fastest, but its free quota is gone
+        return { getResponseCode: function () { return 429; }, getContentText: function () { return '{}'; } };
+      }
+      clock += delay[model];
+      return { getResponseCode: function () { return 200; }, getContentText: function () {
+        return JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(NO_CAP) }] } }] });
+      } };
+    } };
+    try { chooseFastModel(); } finally { Date.now = realNow; delete window.UrlFetchApp; }
+    assertEq(GAS.state().props.GEMINI_MODEL, 'gemini-3.0-flash-lite');
+    return GAS.state().logs.filter(function (l) { return /lite/.test(l); }).join('\n');
+  });
+
+  await test('meaning: if a model\'s free quota is used up (429), other free models are tried; Google\'s reason is shown', function () {
+    fresh(['']);
+    GAS.state().props.GEMINI_KEY = 'test-key';
+    var LIST = { models: [
+      { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }
+    ] };
+    var quota = function (url) { return /gemini-2\.5-flash:|gemini-3\.5-flash:/.test(url); };
+    var reply = function (code, body) { return { getResponseCode: function () { return code; }, getContentText: function () { return JSON.stringify(body); } }; };
+    var asked = [];
+    window.UrlFetchApp = { fetch: function (url) {
+      asked.push(url.replace(/^.*\/models/, ''));
+      if (/\?pageSize=/.test(url)) return reply(200, LIST);
+      if (quota(url)) return reply(429, { error: { message: 'Quota exceeded for metric free_tier_requests, limit: 0' } });
+      return reply(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(NO_CAP) }] } }] });
+    } };
+    var r = post({ token: TOKEN, action: 'add', id: 'mean0006', text: 'no cap', tag: 'Word for a thing', ts: Date.now(), meaning: true });
+    assertEq(r.meaning, NO_CAP);
+    assertEq(GAS.state().props.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'remembers the model that worked');
+    // when every model is out of quota, the app is told Google's own reason
+    quota = function () { return true; };
+    var r2 = post({ token: TOKEN, action: 'add', id: 'mean0007', text: 'zip tie', tag: 'Word for a thing', ts: Date.now(), meaning: true });
+    delete window.UrlFetchApp;
+    assertEq([r2.ok, r2.meaning_error], [true, 'gemini_429: Quota exceeded for metric free_tier_requests, limit: 0']);
+    return asked.join('\n');
+  });
+
+  await test('meaning: asks Gemini not to "think" (faster); falls back if a model refuses that setting', function () {
+    fresh(['']);
+    GAS.state().props.GEMINI_KEY = 'test-key';
+    var sent = [];
+    window.UrlFetchApp = { fetch: function (url, opt) {
+      var cfg = JSON.parse(opt.payload).generationConfig.thinkingConfig || null;
+      sent.push(cfg);
+      if (cfg && cfg.thinkingBudget === 0) {   // this model refuses "budget 0"
+        return { getResponseCode: function () { return 400; }, getContentText: function () { return '{"error":{"message":"thinking budget not supported"}}'; } };
+      }
+      return { getResponseCode: function () { return 200; }, getContentText: function () {
+        return JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(NO_CAP) }] } }] });
+      } };
+    } };
+    var r1 = post({ token: TOKEN, action: 'add', id: 'mean0008', text: 'no cap', tag: 'Word for a thing', ts: Date.now(), meaning: true });
+    var r2 = post({ token: TOKEN, action: 'add', id: 'mean0009', text: 'no cap', tag: 'Word for a thing', ts: Date.now(), meaning: true });
+    delete window.UrlFetchApp;
+    assertEq([r1.meaning, r2.meaning], [NO_CAP, NO_CAP]);
+    assertEq(sent, [{ thinkingBudget: 0 }, { thinkingLevel: 'minimal' }, { thinkingLevel: 'minimal' }],
+             'second lookup goes straight to the setting that worked');
+    assertEq(GAS.state().props['GEMINI_THINKING_gemini-2.5-flash'], 'minimal');
+  });
+
+  await test('list: returns doc lines oldest first, with meanings; older notes have no id', function () {
+    fresh(["​It's a vicious circle.", '  ', 'Distillation']);
+    window.lookupMeaning_ = function () { return NO_CAP; };
+    post({ token: TOKEN, action: 'add', id: 'list0001', text: 'no cap', tag: 'Word for a thing', ts: Date.UTC(2026, 11, 4, 20, 0), meaning: true });
+    window.lookupMeaning_ = realLookup;
+    post({ token: TOKEN, action: 'add', id: 'list0002', text: 'Dial back [the] spending', tag: 'Work', ts: Date.UTC(2026, 11, 4, 20, 5) });
+    var r = post({ token: TOKEN, action: 'list' });
+    assertEq(r.entries, [
+      { id: null, text: "It's a vicious circle." },
+      { id: null, text: 'Distillation' },
+      { id: 'list0001', text: 'no cap', tag: 'Word for a thing', ts: van(Date.UTC(2026, 11, 4, 20, 0)), meaning: NO_CAP },
+      { id: 'list0002', text: 'Dial back [the] spending', tag: 'Work', ts: van(Date.UTC(2026, 11, 4, 20, 5)) }
+    ]);
+    assertEq(post({ action: 'list' }), { ok: false, error: 'unauthorized' });
   });
 
   // ------------------------------------------------------------ automatic tags
@@ -316,6 +457,46 @@ var REAL = [
     await PI.saveSettings({ url: URL_, token: TOKEN });
     await PI.flush();
     assertEq((await statuses())[0], 'sent');
+  });
+
+  await test('app: list comes from the doc; lines removed in the doc disappear from the app', async function () {
+    fresh(['Distillation']);
+    await PI.saveSettings({ url: URL_, token: TOKEN });
+    var mine = await PI.addEntry({ text: 'posted on this phone', tag: 'Work', context: '' });
+    await PI.flush();
+    // a line posted from another device (e.g. the tablet)
+    post({ token: TOKEN, action: 'add', id: 'tablet01', text: 'posted on the tablet', tag: 'Work', ts: Date.now() });
+    await new Promise(function (r) { setTimeout(r, 5); });
+    var list = await PI.loadDocList();
+    assertEq(list.entries.map(function (e) { return e.text; }), ['Distillation', 'posted on this phone', 'posted on the tablet']);
+    assert(!(await PI.getEntry(mine.id)), "phone's own copy is dropped once the doc has it");
+    // the English project deletes the used line straight from the doc
+    var body = GAS.state().body;
+    body.getParagraphs().filter(function (p) { return p.getText().indexOf('⟨tablet01⟩') !== -1; })[0].setText(''); // last line: Docs keeps it, empty
+    list = await PI.loadDocList();
+    assertEq(list.entries.map(function (e) { return e.text; }), ['Distillation', 'posted on this phone']);
+    assertEq((await PI.cachedDocList()).entries.length, 2, 'offline copy is kept');
+  });
+
+  await test('app: delete works for an entry that only exists in the doc list (posted elsewhere)', async function () {
+    post({ token: TOKEN, action: 'add', id: 'tablet02', text: 'from the tablet', tag: 'Work', ts: Date.now() });
+    await PI.loadDocList();
+    await PI.deleteEntry('tablet02');
+    assertEq((await PI.getEntry('tablet02')).status, 'delete');
+    await PI.flush();
+    assert(!docTexts().some(function (x) { return x.indexOf('⟨tablet02⟩') !== -1; }), 'still in doc');
+    assert(!(await PI.getEntry('tablet02')), 'tombstone not cleared');
+  });
+
+  await test('app: meaning request -> meaning saved in the doc and shown on every device', async function () {
+    window.lookupMeaning_ = function () { return NO_CAP; };
+    var e = await PI.addEntry({ text: 'no cap', tag: 'Word for a thing', context: '', wantMeaning: true });
+    assertEq((await PI.getEntry(e.id)).meaning, 'pending');
+    await PI.flush();
+    window.lookupMeaning_ = realLookup;
+    assertEq((await PI.getEntry(e.id)).meaning, NO_CAP, 'shown right away on this phone');
+    var list = await PI.loadDocList();
+    assertEq(list.entries.filter(function (x) { return x.id === e.id; })[0].meaning, NO_CAP, 'and on other devices');
   });
 
   var failed = results.filter(function (r) { return !r.ok; }).length;

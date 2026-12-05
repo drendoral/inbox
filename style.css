@@ -10,6 +10,7 @@
   --accent: #F6C242;
   --accent-deep: #D99A1E;
   --fold: #E6E6E6;
+  --tape-track: #EEF0F6;
   --ok: #1E9E4A;
   --wait: #D9822B;
   --danger: #D93025;
@@ -28,6 +29,7 @@
     --faint: #7C7C7C;
     --line: #BDBDBD;
     --rule: #4A4A4C;
+    --tape-track: #33343A;
     --ok: #4CC877;
     --wait: #F2B35A;
     --danger: #FF7B72;
@@ -150,7 +152,16 @@ textarea::placeholder { color: var(--text); opacity: .9; }
 .meaning-en { font-size: 14px; color: var(--text); margin-top: 4px !important; }
 .meaning-ex { font-size: 13.5px; font-style: italic; color: var(--muted); margin-top: 4px !important; }
 .meaning-wait { font-size: 13.5px; color: var(--muted); }
-.meaning-pending::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite alternate; vertical-align: 1px; }
+/* waiting for a meaning: a thin colour tape with a light sweeping across */
+.meaning-loading { margin-top: 12px; }
+.tape { height: 4px; border-radius: 999px; background: var(--tape-track); position: relative; overflow: hidden; }
+.tape-light {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: linear-gradient(90deg, transparent, #4285F4, #9B72CB, #D96570, transparent);
+  animation: sweep 1.3s ease-in-out infinite;
+}
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(170%); } }
+.tape-text { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
 @keyframes pulse { from { opacity: .3; } to { opacity: 1; } }
 
 .post {

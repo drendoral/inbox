@@ -101,11 +101,20 @@
   }
 
   function renderMeaning(m) {
-    var box = el('div', 'meaning');
     if (m === 'pending') {
-      box.classList.add('meaning-wait', 'meaning-pending');
-      box.textContent = navigator.onLine ? 'Finding the meaning…' : 'Meaning will come when you are online';
-    } else if (m === 'none') {
+      // A thin colour tape with a light sweeping across while Gemini works.
+      var wait = el('div', 'meaning-loading');
+      if (navigator.onLine) {
+        var tape = el('div', 'tape');
+        tape.appendChild(el('div', 'tape-light'));
+        wait.appendChild(tape);
+      }
+      wait.appendChild(el('p', 'tape-text',
+        navigator.onLine ? 'Finding the meaning…' : 'Meaning will come when you are online'));
+      return wait;
+    }
+    var box = el('div', 'meaning');
+    if (m === 'none') {
       box.classList.add('meaning-wait');
       box.textContent = 'Meaning not available';
     } else {

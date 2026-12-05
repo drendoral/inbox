@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting effects</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+  :root {
+    --g1: #4285F4; --g2: #9B72CB; --g3: #D96570; --g4: #F6C242;
+    --text: #2E2E2E; --muted: #6E6E6E; --rule: #BDBDBD; --ok: #1E9E4A;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #FFFFFF; color: var(--text); font: 18px/1.4 "Source Sans 3", system-ui, sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .hint { color: var(--muted); font-size: 15px; margin: 0 0 18px; }
+  .replay { border: 1px solid var(--rule); background: #fff; border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 15px; cursor: pointer; }
+
+  .option { margin-top: 30px; }
+  .label { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .label b { color: var(--text); }
+  .entry { border-left: 1.5px solid var(--rule); padding: 14px 0 6px 22px; margin-left: 12px; }
+  .entry-text { font-size: 18px; margin: 0; }
+  .meta { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .meta .ok { color: var(--ok); }
+
+  .meaning { margin-top: 8px; padding: 8px 12px; border-radius: 10px;
+             background: color-mix(in srgb, var(--g4) 14%, transparent); border-left: 3px solid var(--g4); }
+  .meaning p { margin: 0; }
+  .fa { font-size: 17px; font-weight: 600; text-align: right; direction: rtl; }
+  .en { font-size: 14px; margin-top: 4px !important; }
+  .ex { font-size: 13.5px; font-style: italic; color: var(--muted); margin-top: 4px !important; }
+  .reveal { animation: reveal .45s ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- B: a thin colour tape with a light sweeping across */
+  .tape {
+    margin-top: 12px; height: 4px; border-radius: 999px; background: #EEF0F6; position: relative;
+    clip-path: inset(-24px 0 -24px 0 round 999px);  /* clip the sides only, so the glow can spread up and down */
+  }
+  .tape .light {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 60%; border-radius: 999px;
+    background: linear-gradient(90deg, transparent, var(--g1), var(--g2), var(--g3), transparent);
+    animation: sweep 1.3s ease-in-out infinite;
+  }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(170%); } }
+  .tape-text { font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+
+  /* glow: a blurred copy of the light behind it */
+  .tape.glow .light::after {
+    content: ''; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px;
+    background: inherit; border-radius: inherit; filter: blur(7px); opacity: .7;
+  }
+  .tape.glow-strong { height: 5px; }
+  .tape.glow-strong .light::after {
+    content: ''; position: absolute; left: -10%; right: -10%; top: -10px; bottom: -10px;
+    background: inherit; border-radius: inherit; filter: blur(12px); opacity: .95;
+  }
+  .tape.glow-strong + .tape-text { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Waiting for the meaning</h1>
+  <p class="hint">Option B with and without glow. Each plays for a few seconds, then shows the finished meaning.</p>
+  <button class="replay" id="replay">↻ Replay all</button>
+
+  <section class="option">
+    <div class="label"><b>B</b> · Colour tape (as before)</div>
+    <div class="entry">
+      <p class="entry-text">no cap</p>
+      <div class="meta"><span class="ok">✓ Sent</span> &nbsp; 08:41 PM &nbsp; On Saturday, 05 Dec 2026</div>
+      <div class="slot" data-wait='<div class="tape"><div class="light"></div></div><div class="tape-text">Finding the meaning…</div>'></div>
+    </div>
+  </section>
+
+  <section class="option">
+    <div class="label"><b>B1</b> · Colour tape + soft glow</div>
+    <div class="entry">
+      <p class="entry-text">no cap</p>
+      <div class="meta"><span class="ok">✓ Sent</span> &nbsp; 08:41 PM &nbsp; On Saturday, 05 Dec 2026</div>
+      <div class="slot" data-wait='<div class="tape glow"><div class="light"></div></div><div class="tape-text">Finding the meaning…</div>'></div>
+    </div>
+  </section>
+
+  <section class="option">
+    <div class="label"><b>B2</b> · Colour tape + strong glow</div>
+    <div class="entry">
+      <p class="entry-text">no cap</p>
+      <div class="meta"><span class="ok">✓ Sent</span> &nbsp; 08:41 PM &nbsp; On Saturday, 05 Dec 2026</div>
+      <div class="slot" data-wait='<div class="tape glow-strong"><div class="light"></div></div><div class="tape-text">Finding the meaning…</div>'></div>
+    </div>
+  </section>
+</main>
+<script>
+  var RESULT = '<div class="meaning reveal"><p class="fa">جدی می‌گم، دروغ نمی‌گم</p>' +
+    '<p class="en">Slang for "seriously, I\'m not lying". Very casual.</p>' +
+    '<p class="ex">“That was the best burger I ever had, no cap.”</p></div>';
+  function play() {
+    document.querySelectorAll('.slot').forEach(function (s) {
+      s.innerHTML = s.dataset.wait;
+      clearTimeout(s._t);
+      s._t = setTimeout(function () { s.innerHTML = RESULT; }, 6000);
+    });
+  }
+  document.getElementById('replay').addEventListener('click', play);
+  play();
+</script>
+</body>
+</html>

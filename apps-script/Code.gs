@@ -149,15 +149,7 @@ function lookupMeaning_(text) {
   var key = props.getProperty('GEMINI_KEY');
   if (!key) throw new Error('no_gemini_key');
   var model = props.getProperty('GEMINI_MODEL') || CONFIG.GEMINI_MODEL;
-
-  var prompt =
-    'A Persian (Farsi) speaker living in Canada heard or read this English and does not understand it:\n' +
-    '"' + text + '"\n\n' +
-    'Reply with JSON only, with these fields:\n' +
-    '"fa": the meaning in natural Farsi, short (a few words, or one short sentence for a full sentence).\n' +
-    '"en": a simple English explanation of what it means and when people say it (max 25 words).\n' +
-    '"example": one natural example sentence a Canadian would say.\n' +
-    'If it is slang or an idiom, explain the real meaning, not the literal words.';
+  var prompt = meaningPrompt_(text);
 
   var res = callGemini_(key, model, prompt);
   // 404: Google retired the model. 429: its free quota is used up (or was
@@ -178,6 +170,20 @@ function lookupMeaning_(text) {
     try { why = JSON.parse(res.getContentText()).error.message; } catch (err) { why = ''; }
     throw new Error('gemini_' + code + (why ? ': ' + oneLine_(why).slice(0, 300) : ''));
   }
+  return parseMeaningReply_(res);
+}
+
+function meaningPrompt_(text) {
+  return 'A Persian (Farsi) speaker living in Canada heard or read this English and does not understand it:\n' +
+    '"' + text + '"\n\n' +
+    'Reply with JSON only, with these fields:\n' +
+    '"fa": the meaning in natural Farsi, short (a few words, or one short sentence for a full sentence).\n' +
+    '"en": a simple English explanation of what it means and when people say it (max 25 words).\n' +
+    '"example": one natural example sentence a Canadian would say.\n' +
+    'If it is slang or an idiom, explain the real meaning, not the literal words.';
+}
+
+function parseMeaningReply_(res) {
   var body = JSON.parse(res.getContentText());
   var out = body.candidates && body.candidates[0] && body.candidates[0].content &&
             body.candidates[0].content.parts && body.candidates[0].content.parts[0].text;
@@ -191,22 +197,46 @@ function lookupMeaning_(text) {
 
 var GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
+/**
+ * Ways to ask the model not to "think" before answering (a short meaning
+ * doesn't need it, and thinking adds seconds). Newer models accept different
+ * settings, so each is tried in turn; the one a model accepts is remembered.
+ */
+var THINKING_MODES = {
+  off: { thinkingBudget: 0 },
+  minimal: { thinkingLevel: 'minimal' },
+  normal: null
+};
+var THINKING_ORDER = ['off', 'minimal', 'normal'];
+
 function callGemini_(key, model, prompt) {
-  return UrlFetchApp.fetch(GEMINI_API + '/' + encodeURIComponent(model) + ':generateContent', {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { 'x-goog-api-key': key },
-    muteHttpExceptions: true,
-    payload: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-    })
-  });
+  var props = PropertiesService.getScriptProperties();
+  var remembered = props.getProperty('GEMINI_THINKING_' + model);
+  var order = remembered ? [remembered] : THINKING_ORDER;
+  var res;
+  for (var i = 0; i < order.length; i++) {
+    var config = { responseMimeType: 'application/json', temperature: 0.3 };
+    if (THINKING_MODES[order[i]]) config.thinkingConfig = THINKING_MODES[order[i]];
+    res = UrlFetchApp.fetch(GEMINI_API + '/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': key },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: config })
+    });
+    if (res.getResponseCode() !== 400) {
+      if (res.getResponseCode() === 200 && !remembered) props.setProperty('GEMINI_THINKING_' + model, order[i]);
+      return res;
+    }
+    // 400 = this model doesn't accept that thinking setting: try the next one.
+  }
+  return res;
 }
 
 /**
- * The "flash" models this key can use, best first: newest full flash models,
- * then the smaller "lite" ones (they often have the most free quota).
+ * The "flash" models this key can use, best first: the small, fast "lite"
+ * ones (quickest for short meanings, and usually the most free quota), then
+ * the bigger flash models. Newest first within each group.
  */
 function flashModels_(key) {
   var res = UrlFetchApp.fetch(GEMINI_API + '?pageSize=200', {
@@ -222,13 +252,47 @@ function flashModels_(key) {
     .sort(function (a, b) { return b.localeCompare(a, 'en', { numeric: true }); });
   var full = names.filter(function (n) { return !/lite/.test(n); });
   var lite = names.filter(function (n) { return /lite/.test(n); });
-  return full.concat(lite);
+  return lite.concat(full);
 }
 
-/** Run from the editor after saving your Gemini key: checks it works. */
+/**
+ * Run once from the editor: times a real meaning question on each fast
+ * ("lite") model this key can use, and keeps the quickest one that works.
+ */
+function chooseFastModel() {
+  var props = PropertiesService.getScriptProperties();
+  var key = props.getProperty('GEMINI_KEY');
+  if (!key) throw new Error('Save your GEMINI_KEY in Project Settings first.');
+  var models = flashModels_(key).filter(function (n) { return /lite/.test(n); }).slice(0, 4);
+  if (!models.length) throw new Error('No "lite" models are offered to this key.');
+  var best = null;
+  models.forEach(function (model) {
+    var t0 = Date.now();
+    var res = callGemini_(key, model, meaningPrompt_('hold your horses'));
+    var secs = (Date.now() - t0) / 1000;
+    var ok = res.getResponseCode() === 200;
+    if (ok) { try { parseMeaningReply_(res); } catch (e) { ok = false; } }
+    Logger.log('%s: %s', model, ok ? secs.toFixed(1) + ' s' : 'not available (' + res.getResponseCode() + ')');
+    if (ok && (!best || secs < best.secs)) best = { model: model, secs: secs };
+  });
+  if (!best) throw new Error('None of the lite models answered. Keeping the current model.');
+  props.setProperty('GEMINI_MODEL', best.model);
+  Logger.log('Using %s from now on (%s s).', best.model, best.secs.toFixed(1));
+}
+
+/** Run from the editor after saving your Gemini key: checks it works and how fast. */
 function testMeaning() {
+  var props = PropertiesService.getScriptProperties();
+  var t0 = Date.now();
   var m = lookupMeaning_('no cap');
-  Logger.log('Model: %s', PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || CONFIG.GEMINI_MODEL);
+  var first = Date.now() - t0;
+  t0 = Date.now();
+  lookupMeaning_('break a leg');
+  var second = Date.now() - t0;
+  var model = props.getProperty('GEMINI_MODEL') || CONFIG.GEMINI_MODEL;
+  Logger.log('Model: %s (thinking: %s)', model, props.getProperty('GEMINI_THINKING_' + model) || '?');
+  Logger.log('Gemini answered in %s s (first try) and %s s (second try)',
+             (first / 1000).toFixed(1), (second / 1000).toFixed(1));
   Logger.log('Farsi: %s', m.fa);
   Logger.log('English: %s', m.en);
   Logger.log('Example: %s', m.example);
