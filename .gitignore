@@ -1,0 +1,16 @@
+# Private: the Apps Script token, signing key, assetlinks copy. Never goes to GitHub.
+private/
+*.keystore
+*.dpapi
+Token.txt
+# Illustrator originals stay on this computer
+design/
+# Android build output and signed APKs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/gradle-*.txt
+android/*.apk
+android/*.idsig
+.claude/settings.local.json

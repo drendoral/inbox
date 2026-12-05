@@ -1,15 +1,16 @@
 # Builds and signs the native Inbox Android app (a WebView around
 # https://drendoral.github.io/inbox/ that draws its own status-bar area).
 # Run in Windows PowerShell:
-#   powershell -ExecutionPolicy Bypass -File phrase-inbox\tools\build-app.ps1
+#   powershell -ExecutionPolicy Bypass -File C:\dev\inbox\tools\build-app.ps1
 #
-# The Android project lives in %USERPROFILE%\.bubblewrap\inbox-app. The signing
-# key (and its Windows-encrypted password) is in %USERPROFILE%\.bubblewrap\inbox-signing;
+# The Android project lives in C:\dev\inbox\android (the APK lands there too).
+# The signing key (and its Windows-encrypted password) is in C:\dev\inbox\private\signing;
 # it must never change, or the app can't be updated in place.
 $ErrorActionPreference = 'Stop'
-$proj = "$env:USERPROFILE\.bubblewrap\inbox-app"
-$keyDir = "$env:USERPROFILE\.bubblewrap\inbox-signing"
-$out = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'Inbox.apk'
+$root = Split-Path $PSScriptRoot
+$proj = Join-Path $root 'android'
+$keyDir = Join-Path $root 'private\signing'
+$out = Join-Path $proj 'Inbox.apk'
 
 $env:JAVA_HOME = "$env:USERPROFILE\.bubblewrap\jdk\jdk-17.0.11+9"
 $env:ANDROID_HOME = "$env:USERPROFILE\.bubblewrap\android_sdk"; $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
@@ -32,5 +33,5 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
 } finally { Remove-Item Env:\INBOX_KS_PW }
 
-Copy-Item $signed $out -Force
+Remove-Item $aligned -Force
 "Built and signed: $out"

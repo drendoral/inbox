@@ -1,9 +1,9 @@
-# Makes the app icons from the designer's artwork (Interface\Icon 3.png).
-# Run from the "Design Inbox app" folder in Windows PowerShell:
-#   powershell -ExecutionPolicy Bypass -File phrase-inbox\tools\make-icons.ps1
+# Makes the app icons from the designer's artwork (design\Icon 3.png).
+# Run from C:\dev\inbox in Windows PowerShell:
+#   powershell -ExecutionPolicy Bypass -File tools\make-icons.ps1
 param(
-  [string]$Source = 'Interface\Icon 3.png',
-  [string]$OutDir = 'phrase-inbox\icons'
+  [string]$Source = 'design\Icon 3.png',
+  [string]$OutDir = 'icons'
 )
 Add-Type -AssemblyName System.Drawing
 $src = [System.Drawing.Bitmap]::FromFile((Resolve-Path $Source))

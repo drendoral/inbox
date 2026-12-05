@@ -1,0 +1,4 @@
+<resources>
+    <!-- Same as the page background, so the status bar area blends in. -->
+    <color name="bg">#FFFFFF</color>
+</resources>

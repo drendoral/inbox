@@ -18,7 +18,8 @@ while ($l.IsListening) {
     $path = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
     if ($path -eq '' -or $path.EndsWith('/')) { $path += 'index.html' }
     $file = [IO.Path]::GetFullPath((Join-Path $root $path))
-    if ($file.StartsWith($root) -and (Test-Path -LiteralPath $file -PathType Leaf)) {
+    $hidden = $path -match '^(private|design|android|.git)(/|$)'   # never serve keys, token or originals
+    if (-not $hidden -and $file.StartsWith($root) -and (Test-Path -LiteralPath $file -PathType Leaf)) {
       $bytes = [IO.File]::ReadAllBytes($file)
       $ext = [IO.Path]::GetExtension($file).ToLower()
       $ctx.Response.ContentType = $(if ($types[$ext]) { $types[$ext] } else { 'application/octet-stream' })
