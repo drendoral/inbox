@@ -45,39 +45,50 @@
     var q = searchEl.value.trim().toLowerCase();
     var shown = entries.filter(function (e) {
       if (e.status === 'delete') return false;
-      return !q || (e.text + ' ' + e.tag).toLowerCase().indexOf(q) !== -1;
+      var m = e.meaning && typeof e.meaning === 'object' ? ' ' + (e.meaning.fa || '') + ' ' + (e.meaning.en || '') : '';
+      return !q || (e.text + ' ' + e.tag + m).toLowerCase().indexOf(q) !== -1;
     });
     listEl.textContent = '';
     shown.slice(0, limit).forEach(function (e) {
-      var li = el('li', 'entry' + (e.id === openId ? ' open' : ''));
+      var isOpen = e.key === openId;
+      var li = el('li', 'entry' + (isOpen ? ' open' : ''));
       var main = el('button', 'entry-main');
       main.type = 'button';
-      main.setAttribute('aria-expanded', String(e.id === openId));
+      main.setAttribute('aria-expanded', String(isOpen));
       var txt = el('span', 'entry-text', e.text);
       txt.dir = 'auto';
       main.appendChild(txt);
       main.addEventListener('click', function () {
-        openId = openId === e.id ? null : e.id;
+        openId = isOpen ? null : e.key;
         render();
       });
       li.appendChild(main);
 
-      var d = new Date(e.ts);
       var meta = el('div', 'entry-meta');
       var st = el('span', 'state state-' + e.status);
       st.innerHTML = e.status === 'sent' ? ICON_OK + 'Sent'
         : ICON_WAIT + (e.status === 'sending' ? 'Sending…' : 'Waiting to send');
-      meta.appendChild(st);
-      meta.appendChild(el('span', null, fmtTime(d)));
-      meta.appendChild(el('span', null, fmtDate(d)));
+      if (e.ts) {
+        var d = new Date(e.ts);
+        meta.appendChild(st);
+        meta.appendChild(el('span', null, fmtTime(d)));
+        meta.appendChild(el('span', null, fmtDate(d)));
+      } else {
+        meta.appendChild(el('span', null, 'Older note in your doc'));
+      }
       li.appendChild(meta);
+      if (e.meaning) li.appendChild(renderMeaning(e.meaning));
 
       var extra = el('div', 'entry-extra');
-      extra.appendChild(el('span', 'tag', e.tag));
-      var del = el('button', 'del', 'Delete');
-      del.type = 'button';
-      del.addEventListener('click', function () { removeEntry(e); });
-      extra.appendChild(del);
+      if (e.tag) extra.appendChild(el('span', 'tag', e.tag));
+      if (e.id) {
+        var del = el('button', 'del', 'Delete');
+        del.type = 'button';
+        del.addEventListener('click', function () { removeEntry(e); });
+        extra.appendChild(del);
+      } else {
+        extra.appendChild(el('span', 'tag-note', 'Edit older notes in the doc itself'));
+      }
       li.appendChild(extra);
       listEl.appendChild(li);
     });
@@ -88,23 +99,72 @@
     renderMenu();
   }
 
+  function renderMeaning(m) {
+    var box = el('div', 'meaning');
+    if (m === 'pending') {
+      box.classList.add('meaning-wait', 'meaning-pending');
+      box.textContent = navigator.onLine ? 'Finding the meaning…' : 'Meaning will come when you are online';
+    } else if (m === 'none') {
+      box.classList.add('meaning-wait');
+      box.textContent = 'Meaning not available';
+    } else {
+      if (m.fa) { var fa = el('p', 'meaning-fa', m.fa); fa.dir = 'rtl'; fa.lang = 'fa'; box.appendChild(fa); }
+      if (m.en) box.appendChild(el('p', 'meaning-en', m.en));
+      if (m.example) box.appendChild(el('p', 'meaning-ex', '“' + m.example + '”'));
+    }
+    return box;
+  }
+
+  /**
+   * The list is the doc's own lines (same on every device), plus anything this
+   * device hasn't got into the doc yet. Entries being deleted are hidden.
+   */
+  var unsentCount = 0;
   function reload() {
-    return PI.allEntries().then(function (list) { entries = list; render(); });
+    return Promise.all([PI.allEntries(), PI.cachedDocList()]).then(function (r) {
+      var local = r[0], doc = r[1];
+      var deleting = {}, inDoc = {};
+      local.forEach(function (e) { if (e.status === 'delete') deleting[e.id] = true; });
+      doc.entries.forEach(function (d) { if (d.id) inDoc[d.id] = true; });
+
+      var mine = local.filter(function (e) {
+        return e.status !== 'delete' && !inDoc[e.id];
+      });
+      var fromDoc = doc.entries.slice().reverse().map(function (d, i) {
+        return {
+          id: d.id, key: d.id || 'line-' + i, text: d.text, tag: d.tag || '',
+          ts: d.ts ? docTime(d.ts) : null, status: 'sent', meaning: d.meaning || null
+        };
+      }).filter(function (e) { return !(e.id && deleting[e.id]); });
+
+      mine.forEach(function (e) { e.key = e.id; });
+      entries = mine.concat(fromDoc);
+      unsentCount = local.filter(function (e) { return e.status !== 'sent'; }).length;
+      lastCount = doc.at ? doc.entries.length : lastCount;
+      render();
+    });
+  }
+  function docTime(s) { // "YYYY-MM-DD HH:MM" (Vancouver time, written by the script)
+    var p = s.split(/[- :]/).map(Number);
+    return new Date(p[0], p[1] - 1, p[2], p[3], p[4]).getTime();
+  }
+
+  /** Fetches the doc's list (every device sees the same), then redraws. */
+  function refreshList() {
+    if (!navigator.onLine) return reload();
+    return PI.loadDocList().then(reload, reload);
   }
 
   function renderMenu() {
-    var unsent = entries.filter(function (e) { return e.status !== 'sent'; }).length;
+    var unsent = unsentCount;
     $('count').textContent = lastCount == null ? '…' : lastCount;
     $('toSend').hidden = !unsent;
-    $('toSend').textContent = unsent + (unsent === 1 ? ' entry' : ' entries') + ' still on this phone';
+    $('toSend').textContent = unsent + (unsent === 1 ? ' entry' : ' entries') + ' still on this device';
     $('sendNow').hidden = !unsent || !navigator.onLine;
     $('offline').hidden = navigator.onLine;
   }
 
-  function refreshCount() {
-    if (!navigator.onLine) return Promise.resolve();
-    return PI.count().then(function (n) { lastCount = n; renderMenu(); }, function () {});
-  }
+  function refreshCount() { return refreshList(); }
 
   // ------------------------------------------------------------ menu
   function setMenu(open) {
@@ -124,8 +184,7 @@
   var retryTimer = null;
   function sync(loud) {
     return PI.flush().then(function (r) {
-      return reload().then(function () {
-        if (r.sent) refreshCount();
+      return refreshList().then(function () {
         if (loud) toast(r.pending ? 'Some entries are still waiting' : 'All sent');
         scheduleRetry(r.pending > 0);
       });
@@ -149,20 +208,38 @@
   }
 
   // ------------------------------------------------------------ actions
+  // The "?" button (or a leading "?" / Persian "؟") asks for the meaning.
+  var MEANING_SIGN = /^\s*[?؟]\s*/;
+  var meaningBtn = $('meaningBtn');
+  var meaningOn = false;
+
+  function setMeaning(on) {
+    meaningOn = on;
+    meaningBtn.setAttribute('aria-pressed', String(on));
+  }
+  meaningBtn.addEventListener('click', function () { setMeaning(!meaningOn); focusBox(); });
+  textEl.addEventListener('input', function () {
+    if (MEANING_SIGN.test(textEl.value)) setMeaning(true);
+  });
+
   function post() {
     stopListening();
-    var text = textEl.value.trim();
+    var raw = textEl.value.trim();
+    var wantMeaning = meaningOn || MEANING_SIGN.test(raw);
+    var text = raw.replace(MEANING_SIGN, '').trim();
     if (!text) { focusBox(); return; }
     textEl.value = '';
+    setMeaning(false);
     focusBox();
-    PI.addEntry({ text: text, tag: guessTag(text), context: '' }).then(function () {
+    PI.addEntry({ text: text, tag: guessTag(text), context: '', wantMeaning: wantMeaning }).then(function () {
       if (navigator.vibrate) navigator.vibrate(12);
       toast(navigator.onLine ? 'Posted' : 'Saved. Will send when online');
       requestBackgroundSync();
       openId = null;
       return reload().then(function () { sync(); });
     }).catch(function (err) {
-      textEl.value = text;
+      textEl.value = raw;
+      setMeaning(wantMeaning);
       toast('Could not save: ' + err.message, 3000);
     });
   }
@@ -298,7 +375,6 @@
         msg.className = 'msg ok';
         msg.textContent = 'Connected to “' + r.doc + '”.';
         setTimeout(function () { settingsDlg.close(); focusBox(); }, 700);
-        refreshCount();
         sync();
       });
     }, function (err) {
@@ -311,17 +387,17 @@
   // ------------------------------------------------------------ online / offline
   function onNet() {
     renderMenu();
-    if (navigator.onLine) { sync(); refreshCount(); }
+    if (navigator.onLine) sync();
   }
   window.addEventListener('online', onNet);
   window.addEventListener('offline', onNet);
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { focusBox(); reload(); sync(); refreshCount(); }
+    if (document.visibilityState === 'visible') { focusBox(); reload(); sync(); }
     else stopListening();
   });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', function (ev) {
-      if (ev.data === 'synced') { reload(); refreshCount(); }
+      if (ev.data === 'synced') { refreshList(); }
     });
   }
 
@@ -345,7 +421,7 @@
     return PI.getSettings();
   }).then(function (s) {
     if (!s.url || !s.token) openSettings();
-    else { sync(); refreshCount(); }
+    else sync();
   });
 
   if ('serviceWorker' in navigator) {

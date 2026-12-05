@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Inbox</title>
   <meta name="description" content="Capture English phrases into your Google Doc instantly.">
-  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <!-- Not pure white: Chrome on Android ignores #FFFFFF and tints the status bar
+       with the system colour instead. #FEFEFE looks identical and is honoured. -->
+  <meta name="theme-color" content="#FEFEFE" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1B1B1D" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.webmanifest">
@@ -49,6 +51,12 @@
             <rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/>
             <path class="mic-grill" d="M10.5 6h3M10.5 8.5h3M10.5 11h3"/>
             <path class="mic-stand" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/>
+          </svg>
+        </button>
+        <button type="button" id="meaningBtn" class="meaning-btn" aria-label="Also get the meaning in Farsi" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="q" d="M7.9 8.3C7.9 5.4 9.8 3.6 12.3 3.6c2.5 0 4.3 1.7 4.3 4 0 2-1.3 3-2.6 3.8-1.2.7-1.8 1.5-1.8 3v.9"/>
+            <circle class="q-dot" cx="12.2" cy="19.4" r="2"/>
           </svg>
         </button>
         <span id="listening" class="listening" hidden>Listening…</span>

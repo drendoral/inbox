@@ -87,12 +87,54 @@ var PI = (function () {
       ts: Date.now(),
       status: 'waiting'
     };
+    // 'pending' until the script answers; then an object { fa, en, example } or 'none'.
+    if (data.wantMeaning) e.meaning = 'pending';
     return putEntry(e).then(function () { return e; });
   }
 
-  /** Marks an entry for deletion; it is hidden and removed from the doc on next sync. */
+  /**
+   * Marks an entry for deletion; it is hidden and removed from the doc on next
+   * sync. Works for entries that only exist in the doc list, too.
+   */
   function deleteEntry(id) {
-    return updateEntry(id, function (e) { e.status = 'delete'; return e; });
+    return tx('entries', 'readwrite', function (s) {
+      return req2p(s.get(id)).then(function (e) {
+        e = e || { id: id, text: '', ts: Date.now() };
+        e.status = 'delete';
+        s.put(e);
+      });
+    });
+  }
+
+  // ---- the doc's own list (shared by every device)
+  /** Fetches the doc's lines and keeps a copy for offline use. */
+  function loadDocList() {
+    var startedAt = Date.now();
+    return getSettings().then(function (s) { return call(s, { action: 'list' }); })
+      .then(function (j) {
+        var cache = { at: startedAt, entries: j.entries || [] };
+        return tx('settings', 'readwrite', function (st) { st.put(cache, 'docList'); })
+          .then(function () { return dropConfirmed(startedAt); })
+          .then(function () { return cache; });
+      });
+  }
+  function cachedDocList() {
+    return tx('settings', 'readonly', function (s) { return req2p(s.get('docList')); })
+      .then(function (c) { return c || { at: 0, entries: [] }; });
+  }
+  /**
+   * Once a list was fetched after an entry reached the doc, the doc is the
+   * truth for it: drop the phone's copy (keeping it would show lines the
+   * English project already removed).
+   */
+  function dropConfirmed(listStartedAt) {
+    return tx('entries', 'readwrite', function (s) {
+      return req2p(s.getAll()).then(function (all) {
+        all.forEach(function (e) {
+          if (e.status === 'sent' && (e.sentAt || 0) < listStartedAt) s.delete(e.id);
+        });
+      });
+    });
   }
 
   // ---- network
@@ -147,13 +189,19 @@ var PI = (function () {
               x.status = 'sending'; return x;
             }).then(function (x) {
               if (!x) return;
-              return call(settings, { action: 'add', id: e.id, text: e.text, tag: e.tag, context: e.context, ts: e.ts })
-                .then(function () {
+              return call(settings, {
+                action: 'add', id: e.id, text: e.text, tag: e.tag, context: e.context, ts: e.ts,
+                meaning: e.meaning === 'pending'
+              })
+                .then(function (j) {
                   sent++;
                   // If it was deleted while in flight, keep 'delete' so the delete is sent next.
                   return updateEntry(e.id, function (y) {
                     if (y.status === 'delete') return null;
-                    y.status = 'sent'; return y;
+                    y.status = 'sent';
+                    y.sentAt = Date.now();
+                    if (y.meaning === 'pending') y.meaning = j.meaning || 'none';
+                    return y;
                   });
                 }, function (err) {
                   failed = err;
@@ -192,6 +240,7 @@ var PI = (function () {
   return {
     getSettings: getSettings, saveSettings: saveSettings,
     addEntry: addEntry, deleteEntry: deleteEntry, allEntries: allEntries, getEntry: getEntry,
-    flush: flush, count: count, ping: ping
+    flush: flush, count: count, ping: ping,
+    loadDocList: loadDocList, cachedDocList: cachedDocList
   };
 })();

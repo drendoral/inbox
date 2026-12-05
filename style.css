@@ -117,6 +117,33 @@ textarea::placeholder { color: var(--text); opacity: .9; }
 .mic.on svg .mic-grill { stroke: var(--accent); }
 @keyframes ring { 50% { box-shadow: 0 0 0 14px rgba(246, 194, 66, .12); } }
 .listening { flex: 1; font-size: 15px; color: var(--accent-deep); }
+/* "?" toggle beside the mic: orange when the next post should get a meaning */
+/* A bold, solid question mark (the user's design), as tall and dark as the
+   mic. Turns orange when the next post should get a meaning. */
+.meaning-btn {
+  width: 48px; height: 48px; display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--strong); transition: color .15s;
+}
+.meaning-btn svg { width: 26px; height: 26px; }
+.meaning-btn .q { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: butt; stroke-linejoin: round; }
+.meaning-btn .q-dot { fill: currentColor; }
+.meaning-btn[aria-pressed="true"] { color: var(--accent); }
+.tag-note { font-size: 13px; color: var(--muted); }
+
+/* meaning box under an entry (entries typed with a leading "?") */
+.meaning {
+  margin-top: 8px; padding: 8px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-left: 3px solid var(--accent);
+}
+.meaning p { margin: 0; }
+.meaning-fa { font-size: 17px; font-weight: 600; color: var(--strong); text-align: right; line-height: 1.6; }
+.meaning-en { font-size: 14px; color: var(--text); margin-top: 4px !important; }
+.meaning-ex { font-size: 13.5px; font-style: italic; color: var(--muted); margin-top: 4px !important; }
+.meaning-wait { font-size: 13.5px; color: var(--muted); }
+.meaning-pending::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite alternate; vertical-align: 1px; }
+@keyframes pulse { from { opacity: .3; } to { opacity: 1; } }
+
 .post {
   margin-left: auto; border: 0; background: transparent; color: var(--strong);
   font-size: 21px; font-weight: 600; padding: 6px 4px 6px 16px; min-height: 52px;

@@ -90,9 +90,26 @@ After part C works, delete that note.
 
 ---
 
+## Part D — Meanings in Farsi (free Gemini key)
+
+1. Open **https://aistudio.google.com/apikey**, sign in, click **Create API key** (name it `Inbox`),
+   and copy it. Do **not** set up billing; the free tier is enough.
+2. Apps Script → **⚙ Project Settings** → **Script Properties** → **Add script property**:
+   Property `GEMINI_KEY`, Value: your key → **Save script properties**. Leave TOKEN and DOC_ID as they are.
+3. Paste the latest `Code.gs`, save, choose **testMeaning** → **Run**, allow the new permission
+   ("Connect to an external service"). The log ends with `OK - the meaning feature works.`
+4. **Deploy → Manage deployments → ✏️ → Version: New version → Deploy.**
+
+In the app, tap **?** beside the mic (it turns orange) before **Post**, or start the text with `?`.
+
+---
+
 ## Good to know
 
-- **The ☰ menu** shows **"N waiting in your doc"** (how many non-empty lines are in the doc) and how many entries are still on the phone, not yet sent.
+- **The list is your doc:** every device shows the same entries, and lines removed from the doc
+  (for example by your English project) disappear from the app. Older notes without an id are shown
+  too, but are edited in the doc itself.
+- **The ☰ menu** shows how many lines are in your doc, and how many entries are still on this device, not yet sent.
 - **Tags are automatic:** short names of things → *Word for a thing*; work words (meeting, client,
   report, touch base…) → *Work*; everything else → *Couldn't say*. Tap an entry to see its tag.
 - **Voice:** hold the mic the whole time you speak. It needs internet.
