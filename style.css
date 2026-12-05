@@ -93,11 +93,19 @@ main { max-width: 640px; margin: 0 auto; padding: 14px 18px calc(env(safe-area-i
 .card {
   background: var(--card); border-radius: 22px; box-shadow: var(--card-shadow);
   padding: 26px 28px 16px; display: flex; flex-direction: column;
-  height: min(48dvh, 470px); min-height: 230px;
 }
+/* The box grows with the text (field-sizing), from a starting size up to
+   about half the screen; past that it scrolls. Phones start tall (the
+   original design), tablets start compact. */
 textarea {
-  flex: 1; width: 100%; resize: none; border: 0; outline: none; background: transparent;
-  padding: 0; font-size: 22px; line-height: 1.35; color: var(--strong); unicode-bidi: plaintext;
+  width: 100%; resize: none; border: 0; outline: none; background: transparent;
+  padding: 0; font-size: 22px; line-height: 30px; color: var(--strong); unicode-bidi: plaintext;
+  field-sizing: content;
+  min-height: max(110px, calc(min(48dvh, 470px) - 120px));
+  max-height: 50dvh; overflow-y: hidden;   /* app.js shows a scrollbar only at the max height */
+}
+@media (min-width: 700px) {
+  textarea { min-height: 120px; }   /* about 4 lines */
 }
 textarea::placeholder { color: var(--text); opacity: .9; }
 .card-foot {

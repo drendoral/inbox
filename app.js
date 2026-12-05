@@ -222,7 +222,17 @@
   meaningBtn.addEventListener('click', function () { setMeaning(!meaningOn); focusBox(); });
   textEl.addEventListener('input', function () {
     if (MEANING_SIGN.test(textEl.value)) setMeaning(true);
+    fitBox();
   });
+
+  // The box grows with its text (CSS field-sizing). Show a scrollbar only
+  // once it has reached its maximum height; Chrome otherwise shows one for a
+  // 1px rounding difference.
+  function fitBox() {
+    requestAnimationFrame(function () {
+      textEl.style.overflowY = textEl.scrollHeight > textEl.clientHeight + 4 ? 'auto' : 'hidden';
+    });
+  }
 
   function post() {
     stopListening();
@@ -232,6 +242,7 @@
     if (!text) { focusBox(); return; }
     textEl.value = '';
     setMeaning(true);
+    fitBox();
     focusBox();
     PI.addEntry({ text: text, tag: guessTag(text), context: '', wantMeaning: wantMeaning }).then(function () {
       if (navigator.vibrate) navigator.vibrate(12);
@@ -242,6 +253,7 @@
     }).catch(function (err) {
       textEl.value = raw;
       setMeaning(wantMeaning);
+      fitBox();
       toast('Could not save: ' + err.message, 3000);
     });
   }
@@ -300,6 +312,7 @@
       if (said) heardSomething = true;
       if (!base.trim() && said) said = said.charAt(0).toUpperCase() + said.slice(1);
       textEl.value = base + said;
+      fitBox();
       textEl.scrollTop = textEl.scrollHeight;
     };
     rec.onerror = function (ev) {
@@ -427,6 +440,7 @@
       .map(function (s) { return (s || '').trim(); })
       .filter(Boolean)[0];
     if (shared) textEl.value = shared;
+    fitBox();
     if (location.search) history.replaceState(null, '', location.pathname);
   }
 
