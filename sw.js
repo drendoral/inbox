@@ -1,10 +1,10 @@
 /* Phrase Inbox — service worker: offline app shell + background sync. */
 importScripts('core.js');
 
-var CACHE = 'phrase-inbox-v8';
+var CACHE = 'phrase-inbox-v9';
 var FONT_CACHE = 'phrase-inbox-fonts';
 var SHELL = [
-  './', 'index.html', 'style.css', 'app.js', 'core.js', 'tagger.js', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'app.js', 'core.js', 'tagger.js', 'speech-bridge.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png'
 ];
 

@@ -293,10 +293,15 @@
     rec.onerror = function (ev) {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         holding = false;
-        toast('Microphone is blocked. Allow it in Chrome site settings.', 3500);
+        toast(window.AndroidSpeech
+          ? 'Microphone is blocked. Allow it in Settings › Apps › Inbox › Permissions.'
+          : 'Microphone is blocked. Allow it in Chrome site settings.', 3500);
       } else if (ev.error === 'network') {
         holding = false;
         toast('Voice needs an internet connection.', 3000);
+      } else if (ev.error === 'not-supported') {
+        holding = false;
+        toast('Voice typing is not available on this device.', 3000);
       }
     };
     rec.onend = function () {
