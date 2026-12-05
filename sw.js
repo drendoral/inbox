@@ -1,7 +1,7 @@
 /* Phrase Inbox — service worker: offline app shell + background sync. */
 importScripts('core.js');
 
-var CACHE = 'phrase-inbox-v7';
+var CACHE = 'phrase-inbox-v8';
 var FONT_CACHE = 'phrase-inbox-fonts';
 var SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'core.js', 'tagger.js', 'manifest.webmanifest',
@@ -9,7 +9,9 @@ var SHELL = [
 ];
 
 self.addEventListener('install', function (ev) {
-  ev.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }));
+  ev.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(SHELL.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+  }));
   self.skipWaiting();
 });
 
@@ -40,9 +42,11 @@ self.addEventListener('fetch', function (ev) {
   if (url.origin !== location.origin) return; // never touch Apps Script calls
 
   // Network first (so updates arrive), cache as fallback when offline.
+  // cache: 'no-cache' makes the browser ask GitHub whether the file changed
+  // instead of reusing its own copy for up to 10 minutes.
   // Navigations (including share-target URLs with ?text=) fall back to index.html.
   ev.respondWith(
-    fetch(req).then(function (res) {
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (res) {
       if (res.ok && url.search === '') {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
