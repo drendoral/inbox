@@ -196,6 +196,22 @@ var REAL = [
     return line;
   });
 
+  await test('Farsi text is translated to English; the list reads the translation back', function () {
+    assert(isFarsi_('دیرم شده') && !isFarsi_('running late'), 'isFarsi_');
+    assert(meaningPrompt_('دیرم شده').indexOf('wants to say this in English') !== -1, 'Farsi gets the translate prompt');
+    assert(meaningPrompt_('no cap').indexOf('does not understand it') !== -1, 'English keeps the meaning prompt');
+    fresh(['']);
+    var LATE = { fa: '', en: "I'm running late.", example: "Sorry, I'm running late, be there in ten." };
+    window.lookupMeaning_ = function () { return LATE; };
+    post({ token: TOKEN, action: 'add', id: 'tran0001', text: 'دیرم شده', tag: "Couldn't say", ts: Date.UTC(2026, 11, 5, 20, 0), meaning: true });
+    window.lookupMeaning_ = realLookup;
+    var line = docTexts()[0];
+    assertEq(line, "دیرم شده [Couldn't say] [I'm running late. — e.g. Sorry, I'm running late, be there in ten.] [" + van(Date.UTC(2026, 11, 5, 20, 0)) + "] ⟨tran0001⟩");
+    assertEq(parseMeaning_("I'm running late. — e.g. Sorry, I'm running late, be there in ten."),
+      { en: "I'm running late.", example: "Sorry, I'm running late, be there in ten." });
+    return line;
+  });
+
   await test('meaning: if the lookup fails, the entry is still saved', function () {
     fresh(['']);
     window.lookupMeaning_ = function () { throw new Error('gemini_429'); };

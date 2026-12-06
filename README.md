@@ -24,7 +24,9 @@ A tiny installable phone app (PWA) that sends English phrases straight into the 
 
 ## Features
 
-Big text box focused on open · **Post** and Ctrl/Cmd+Enter · **hold-to-talk** voice input (en-US) ·
+Two tabs: **Add** (just the text box, plus the last post with its meaning) and **History** (entries
+grouped by category, with category chips and search) · **Farsi → English**: anything typed in Farsi is
+translated to natural English · Big text box focused on open · **Post** and Ctrl/Cmd+Enter · **hold-to-talk** voice input (en-US) ·
 **? meaning in Farsi** with explanation and example · **automatic tags** (Word for a thing / Work /
 Couldn't say) · the doc's entries with search, tap to open, delete, "⋮" to show more · ☰ menu with
 the line count and connection settings · share target · light and dark mode.

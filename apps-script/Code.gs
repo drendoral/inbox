@@ -202,7 +202,27 @@ function lookupMeaning_(text) {
   return parseMeaningReply_(res);
 }
 
+/** True when the text is written in Persian (Farsi) letters. */
+function isFarsi_(text) {
+  text = String(text || '');
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    if (c >= 0x0600 && c <= 0x06FF) return true;
+  }
+  return false;
+}
+
 function meaningPrompt_(text) {
+  // Written in Farsi: the user wants to know how to say it in English.
+  if (isFarsi_(text)) {
+    return 'A Persian (Farsi) speaker living in Canada wants to say this in English:\n' +
+      '"' + text + '"\n\n' +
+      'Reply with JSON only, with these fields:\n' +
+      '"fa": an empty string.\n' +
+      '"en": the natural English a Canadian would actually say (not a word-for-word translation). ' +
+      'If there is also a common casual way, add it after " / ".\n' +
+      '"example": one natural example sentence using it.';
+  }
   return 'A Persian (Farsi) speaker living in Canada heard or read this English and does not understand it:\n' +
     '"' + text + '"\n\n' +
     'Reply with JSON only, with these fields:\n' +
@@ -362,7 +382,8 @@ function parseMeaning_(context) {
   if (parts.length === 1) {
     return /[\u0600-\u06FF]/.test(context) ? { fa: context } : { en: context };
   }
-  var m = { fa: parts[0] };
+  // Translations of Farsi entries have no Farsi part: they start with the English.
+  var m = isFarsi_(parts[0]) ? { fa: parts[0] } : { en: parts[0] };
   parts.slice(1).forEach(function (p) {
     if (/^e\.g\. /.test(p)) m.example = p.slice(5);
     else m.en = m.en ? m.en + MEANING_SEP + p : p;

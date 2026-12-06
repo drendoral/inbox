@@ -1,7 +1,7 @@
 /* Inbox — UI */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var textEl = $('text'), listEl = $('list'), searchEl = $('search'), toastEl = $('toast');
+  var textEl = $('text'), searchEl = $('search'), toastEl = $('toast');
   var settingsDlg = $('settings'), menuEl = $('menu'), menuBtn = $('menuBtn');
   var PAGE = 20;
   var limit = PAGE;
@@ -20,7 +20,7 @@
     toast.t = setTimeout(function () { toastEl.classList.remove('show'); }, ms || 1800);
   }
   function focusBox() {
-    if (settingsDlg.open) return;
+    if (settingsDlg.open || tab !== 'add') return;
     textEl.focus({ preventScroll: true });
   }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -40,7 +40,31 @@
     return n;
   }
 
-  // ------------------------------------------------------------ list
+  /** True when the text has Persian (Farsi) letters. */
+  function isFarsi(s) {
+    s = String(s || '');
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0x0600 && c <= 0x06FF) return true;
+    }
+    return false;
+  }
+
+  // ------------------------------------------------------------ categories
+  // History is grouped by the entry's tag. Entries written in Farsi get their
+  // own group (their tag in the doc stays as it is). Old lines have no tag.
+  var FARSI_CAT = 'Farsi → English', OLDER_CAT = 'Older notes';
+  var CATS = ['Word for a thing', 'Work', FARSI_CAT, "Couldn't say"];
+  var CAT_COLOR = { 'Word for a thing': '#4C8BF5', 'Work': '#E0703A' };
+  CAT_COLOR[FARSI_CAT] = '#1E9E4A';
+  var PEEK = 5;       // entries shown per group under "All"
+  var filter = 'All';
+  function catOf(e) {
+    if (isFarsi(e.text)) return FARSI_CAT;
+    return e.tag || OLDER_CAT;
+  }
+
+  // ------------------------------------------------------------ history
   function render() {
     var q = searchEl.value.trim().toLowerCase();
     var shown = entries.filter(function (e) {
@@ -48,8 +72,72 @@
       var m = e.meaning && typeof e.meaning === 'object' ? ' ' + (e.meaning.fa || '') + ' ' + (e.meaning.en || '') : '';
       return !q || (e.text + ' ' + e.tag + m).toLowerCase().indexOf(q) !== -1;
     });
-    listEl.textContent = '';
-    shown.slice(0, limit).forEach(function (e) {
+
+    // categories in a fixed order, then any other tags, then old untagged lines
+    var byCat = {}, order = CATS.slice();
+    shown.forEach(function (e) {
+      var c = catOf(e);
+      (byCat[c] = byCat[c] || []).push(e);
+      if (order.indexOf(c) === -1 && c !== OLDER_CAT) order.push(c);
+    });
+    order.push(OLDER_CAT);
+    if (filter !== 'All' && !byCat[filter] && order.indexOf(filter) === -1) filter = 'All';
+
+    var chips = $('chips');
+    chips.textContent = '';
+    ['All'].concat(order).forEach(function (name) {
+      var n = name === 'All' ? shown.length : (byCat[name] || []).length;
+      if (!n && name !== 'All' && name !== filter) return;
+      var b = el('button', 'chip');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(filter === name));
+      b.appendChild(el('span', null, name));
+      b.appendChild(el('b', null, String(n)));
+      b.addEventListener('click', function () { filter = name; limit = PAGE; render(); scrollTo(0, 0); });
+      chips.appendChild(b);
+      if (filter === name && name !== 'All') {
+        requestAnimationFrame(function () { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+      }
+    });
+
+    var groupsEl = $('groups');
+    groupsEl.textContent = '';
+    var more = false;
+    order.forEach(function (c) {
+      var list = byCat[c];
+      if (!list || (filter !== 'All' && filter !== c)) return;
+      var cut = filter !== 'All' ? limit : q ? list.length : PEEK;
+      var sec = el('section', 'group');
+      var h = el('h2', 'group-head');
+      var dot = el('span', 'dot');
+      dot.style.background = CAT_COLOR[c] || 'var(--faint)';
+      h.appendChild(dot);
+      h.appendChild(el('span', null, c));
+      h.appendChild(el('span', 'group-n', '· ' + list.length));
+      sec.appendChild(h);
+      var ul = el('ul', 'timeline');
+      list.slice(0, cut).forEach(function (e) { ul.appendChild(renderEntry(e)); });
+      sec.appendChild(ul);
+      if (list.length > cut) {
+        if (filter !== 'All') more = true;
+        else {
+          var all = el('button', 'see-all', 'Show all ' + list.length);
+          all.type = 'button';
+          all.addEventListener('click', function () { filter = c; limit = PAGE; render(); scrollTo(0, 0); });
+          sec.appendChild(all);
+        }
+      }
+      groupsEl.appendChild(sec);
+    });
+
+    $('empty').hidden = shown.length > 0;
+    $('empty').textContent = q ? 'No matches.' : 'Nothing yet. Your phrases will show up here.';
+    $('more').hidden = !more;
+    renderLast();
+    renderMenu();
+  }
+
+  function renderEntry(e) {
       var isOpen = e.key === openId;
       var li = el('li', 'entry' + (isOpen ? ' open' : ''));
       var main = el('button', 'entry-main');
@@ -77,7 +165,7 @@
         meta.appendChild(el('span', null, 'Older note in your doc'));
       }
       li.appendChild(meta);
-      if (e.meaning) li.appendChild(renderMeaning(e.meaning));
+      if (e.meaning) li.appendChild(renderMeaning(e.meaning, isFarsi(e.text)));
 
       var extra = el('div', 'entry-extra');
       if (e.tag) extra.appendChild(el('span', 'tag', e.tag));
@@ -91,16 +179,62 @@
         extra.appendChild(el('span', 'tag-note', 'Edit older notes in the doc itself'));
       }
       li.appendChild(extra);
-      listEl.appendChild(li);
-    });
-    listEl.hidden = shown.length === 0;
-    $('empty').hidden = shown.length > 0;
-    $('empty').textContent = q ? 'No matches.' : 'Nothing yet. Your phrases will show up here.';
-    $('more').hidden = shown.length <= limit;
-    renderMenu();
+      return li;
   }
 
-  function renderMeaning(m) {
+  // ------------------------------------------------------------ last post (Add tab)
+  // What you just posted, with its meaning or translation as it arrives, so
+  // you don't have to switch tabs to read it.
+  var lastId = null;
+  function renderLast() {
+    var box = $('lastPost');
+    var e = lastId && entries.filter(function (x) { return x.id === lastId && x.status !== 'delete'; })[0];
+    box.hidden = !e;
+    box.textContent = '';
+    if (!e) return;
+    var cat = catOf(e);
+    box.appendChild(el('p', 'last-head', 'Posted to ' + cat));
+    var t = el('p', 'last-text', e.text);
+    t.dir = 'auto';
+    box.appendChild(t);
+    if (e.meaning) box.appendChild(renderMeaning(e.meaning, isFarsi(e.text)));
+    var go = el('button', 'last-go', 'See it in History →');
+    go.type = 'button';
+    box.appendChild(go);
+  }
+  // On the box, not the button: syncing redraws the button, which could swallow a tap.
+  $('lastPost').addEventListener('click', function (ev) {
+    if (!ev.target.closest('.last-go')) return;
+    var e = entries.filter(function (x) { return x.id === lastId; })[0];
+    if (!e) return;
+    filter = catOf(e); limit = PAGE; openId = e.key;
+    showTab('history');
+  });
+
+  // ------------------------------------------------------------ tabs
+  var tab = 'add', unseen = 0;
+  function showTab(name) {
+    tab = name;
+    var add = name === 'add';
+    $('addPanel').hidden = !add;
+    $('historyPanel').hidden = add;
+    $('tabAdd').setAttribute('aria-selected', String(add));
+    $('tabHistory').setAttribute('aria-selected', String(!add));
+    if (!add) { unseen = 0; stopListening(); }
+    renderBadge();
+    render();
+    scrollTo(0, 0);
+    if (add) focusBox();
+  }
+  function renderBadge() {
+    $('newBadge').hidden = !unseen;
+    $('newBadge').textContent = unseen;
+  }
+  $('tabAdd').addEventListener('click', function () { showTab('add'); });
+  $('tabHistory').addEventListener('click', function () { showTab('history'); });
+
+  function renderMeaning(m, translating) {
+    var word = translating ? 'Translation' : 'Meaning';
     if (m === 'pending') {
       // A thin colour tape with a light sweeping across while Gemini works.
       var wait = el('div', 'meaning-loading');
@@ -110,16 +244,18 @@
         wait.appendChild(tape);
       }
       wait.appendChild(el('p', 'tape-text',
-        navigator.onLine ? 'Finding the meaning…' : 'Meaning will come when you are online'));
+        navigator.onLine ? (translating ? 'Translating to English…' : 'Finding the meaning…')
+          : word + ' will come when you are online'));
       return wait;
     }
     var box = el('div', 'meaning');
     if (m === 'none') {
       box.classList.add('meaning-wait');
-      box.textContent = 'Meaning not available';
+      box.textContent = word + ' not available';
     } else {
       if (m.fa) { var fa = el('p', 'meaning-fa', m.fa); fa.dir = 'rtl'; fa.lang = 'fa'; box.appendChild(fa); }
-      if (m.en) box.appendChild(el('p', 'meaning-en', m.en));
+      // A translation (no Farsi part) shows its English as the main line.
+      if (m.en) box.appendChild(el('p', m.fa ? 'meaning-en' : 'meaning-main', m.en));
       if (m.example) box.appendChild(el('p', 'meaning-ex', '“' + m.example + '”'));
     }
     return box;
@@ -363,7 +499,12 @@
   textEl.addEventListener('input', function () {
     if (MEANING_SIGN.test(textEl.value)) setMeaning(true);
     fitBox();
+    showFaHint();
   });
+  // Farsi is always translated, so say so while it is being typed.
+  function showFaHint() {
+    $('faHint').hidden = !isFarsi(textEl.value) || !$('listening').hidden;
+  }
 
   // The box grows with its text (CSS field-sizing). Show a scrollbar only
   // once it has reached its maximum height; Chrome otherwise shows one for a
@@ -377,14 +518,19 @@
   function post() {
     stopListening();
     var raw = textEl.value.trim();
-    var wantMeaning = meaningOn || MEANING_SIGN.test(raw);
     var text = raw.replace(MEANING_SIGN, '').trim();
+    // Anything written in Farsi is always translated to English.
+    var wantMeaning = meaningOn || MEANING_SIGN.test(raw) || isFarsi(text);
     if (!text) { focusBox(); return; }
     textEl.value = '';
     setMeaning(true);
     fitBox();
+    showFaHint();
     focusBox();
-    PI.addEntry({ text: text, tag: guessTag(text), context: '', wantMeaning: wantMeaning }).then(function () {
+    PI.addEntry({ text: text, tag: guessTag(text), context: '', wantMeaning: wantMeaning }).then(function (e) {
+      lastId = e.id;
+      unseen++;
+      renderBadge();
       if (navigator.vibrate) navigator.vibrate(12);
       toast(navigator.onLine ? 'Posted' : 'Saved. Will send when online');
       requestBackgroundSync();
@@ -394,6 +540,7 @@
       textEl.value = raw;
       setMeaning(wantMeaning);
       fitBox();
+      showFaHint();
       toast('Could not save: ' + err.message, 3000);
     });
   }
@@ -434,6 +581,7 @@
   function setMicUi(on) {
     micBtn.classList.toggle('on', on);
     $('listening').hidden = !on;
+    showFaHint();
   }
 
   function startSession() {
@@ -583,6 +731,7 @@
       .filter(Boolean)[0];
     if (shared) textEl.value = shared;
     fitBox();
+    showFaHint();
     if (location.search) history.replaceState(null, '', location.pathname);
   }
 

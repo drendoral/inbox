@@ -57,6 +57,7 @@
   </div>
 
   <main>
+   <section id="addPanel" class="panel" role="tabpanel" aria-labelledby="tabAdd">
     <form id="composer" class="card" autocomplete="off">
       <label for="text" class="sr-only">Phrase</label>
       <textarea id="text" placeholder="Paste it here ..." autofocus
@@ -76,21 +77,39 @@
           </svg>
         </button>
         <span id="listening" class="listening" hidden>Listening…</span>
+        <span id="faHint" class="fa-hint" hidden>Will translate to English</span>
         <button type="submit" id="post" class="post">Post</button>
       </div>
     </form>
+    <div id="lastPost" class="last-post" aria-live="polite" hidden></div>
+   </section>
 
+   <section id="historyPanel" class="panel" role="tabpanel" aria-labelledby="tabHistory" hidden>
     <div class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/></svg>
       <input id="search" type="search" dir="auto" placeholder="Search ..." aria-label="Search your entries">
     </div>
 
-    <ul id="list" class="timeline"></ul>
+    <div id="chips" class="chips" role="group" aria-label="Categories"></div>
+    <div id="groups"></div>
     <p id="empty" class="empty" hidden>Nothing yet. Your phrases will show up here.</p>
     <button type="button" id="more" class="more" aria-label="Show more" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
     </button>
+   </section>
   </main>
+
+  <nav class="tabs" role="tablist" aria-label="Pages">
+    <div class="tabs-in">
+      <button type="button" class="tab" role="tab" id="tabAdd" aria-controls="addPanel" aria-selected="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add
+      </button>
+      <button type="button" class="tab" role="tab" id="tabHistory" aria-controls="historyPanel" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>History
+        <span id="newBadge" class="badge" hidden></span>
+      </button>
+    </div>
+  </nav>
 
   <dialog id="settings" class="sheet">
     <form method="dialog" id="settingsForm">
